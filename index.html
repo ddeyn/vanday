@@ -735,11 +735,48 @@
       document.getElementById("iconAudioOff").classList.toggle("hidden", on);
     }
 
-    bgmAudio.addEventListener("canplay", () => { bgmFileMissing = false; });
-    bgmAudio.addEventListener("error", () => {
+    // If the <audio> element can't load music.mp3 (cached 404, blocked range-requests, etc.),
+    // download it ourselves (bypassing the cache) and play it from memory instead.
+    let bgmRecoveryPromise = null;
+    let bgmRecoveryDone = false;
+    let bgmFailReason = "";
+    function recoverBgm() {
+      if (bgmRecoveryPromise) return bgmRecoveryPromise;
+      bgmRecoveryPromise = (async () => {
+        try {
+          const base = new URL(CUSTOM_BGM_URL, document.baseURI).href;
+          const r = await fetch(base + (base.includes("?") ? "&" : "?") + "v=" + Date.now(), { cache: "reload" });
+          if (!r.ok) { bgmFailReason = r.status === 404 ? "music.mp3 not found (404)" : "music.mp3 failed to load (HTTP " + r.status + ")"; return false; }
+          const blob = await r.blob();
+          bgmAudio.src = URL.createObjectURL(new Blob([blob], { type: "audio/mpeg" }));
+          bgmFileMissing = false;
+          return true;
+        } catch (e) {
+          bgmFailReason = "music.mp3 could not be downloaded";
+          return false;
+        } finally {
+          bgmRecoveryDone = true;
+        }
+      })();
+      return bgmRecoveryPromise;
+    }
+
+    function markBgmMissing() {
       bgmFileMissing = true;
-      console.warn("music.mp3 could not be loaded:", bgmAudio.src);
-      if (isPlayingAudio) showToast("music.mp3 not found next to index.html");
+      const msg = bgmFailReason || "music.mp3 can't be played (is it a valid mp3?)";
+      console.warn(msg, bgmAudio.src);
+      if (isPlayingAudio) showToast(msg);
+    }
+
+    bgmAudio.addEventListener("canplay", () => { bgmFileMissing = false; });
+    bgmAudio.addEventListener("error", async () => {
+      if (!bgmRecoveryPromise) {
+        const ok = await recoverBgm();
+        if (ok) { if (isPlayingAudio && !userMuted) bgmAudio.play().catch(() => { }); return; }
+      } else if (!bgmRecoveryDone) {
+        return; // recovery already running
+      }
+      markBgmMissing();
     });
 
     async function initToneEngine(tonePromise) {
@@ -763,7 +800,11 @@
       let filePlaying = false;
       if (!bgmFileMissing) {
         try { await bgmAudio.play(); filePlaying = true; } catch (e) {
-          if (e && e.name === "NotSupportedError") bgmFileMissing = true; // file not found / unreadable
+          if (e && e.name === "NotSupportedError") {            // file not found / unreadable → try recovery
+            const ok = await recoverBgm();
+            if (ok) { try { await bgmAudio.play(); filePlaying = true; } catch (e2) { } }
+            else markBgmMissing();
+          }
         }
       }
       await initToneEngine(tonePromise);
@@ -807,7 +848,7 @@
       try {
         if (!isPlayingAudio) {
           await startCustomOrSynthAudio();
-          showToast(bgmFileMissing ? "music.mp3 not found next to index.html" : "Music On ♪");
+          showToast(bgmFileMissing ? (bgmFailReason || "music.mp3 not found next to index.html") : "Music On ♪");
         } else {
           userMuted = true;
           stopAllAudio();
