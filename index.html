@@ -717,13 +717,11 @@
       state.shakeIntensity = intensity;
     }
 
-    // Procedural Sound Effects + Background Music (music.mp3 next to index.html, synth as fallback)
+    // Background music = music.mp3 only (next to index.html). Tone.js is kept just for the small sound effects.
     let audioInitialized = false;
     let isPlayingAudio = false;
     let userMuted = false;
-    let synthPad = null;
     let sfxSynth = null;
-    let melodyLoop = null;
 
     const bgmAudio = new Audio();
     bgmAudio.loop = true;
@@ -737,19 +735,11 @@
       document.getElementById("iconAudioOff").classList.toggle("hidden", on);
     }
 
-    function startSynthScore() {
-      if (!audioInitialized || !melodyLoop) return;
-      try { Tone.Transport.start(); melodyLoop.start(0); } catch (e) { }
-    }
-
     bgmAudio.addEventListener("canplay", () => { bgmFileMissing = false; });
     bgmAudio.addEventListener("error", () => {
       bgmFileMissing = true;
       console.warn("music.mp3 could not be loaded:", bgmAudio.src);
-      if (isPlayingAudio) {
-        showToast("music.mp3 not found — using built-in score");
-        startSynthScore();
-      }
+      if (isPlayingAudio) showToast("music.mp3 not found next to index.html");
     });
 
     async function initToneEngine(tonePromise) {
@@ -757,24 +747,11 @@
       try {
         await tonePromise;
         const reverb = new Tone.Reverb({ decay: 4, wet: 0.5 }).toDestination();
-        synthPad = new Tone.PolySynth(Tone.Synth, {
-          oscillator: { type: "triangle" },
-          envelope: { attack: 1.2, decay: 1.0, sustain: 0.5, release: 2.0 },
-          volume: -20
-        }).connect(reverb);
-
         sfxSynth = new Tone.Synth({
           oscillator: { type: "sine" },
           envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 },
           volume: -10
         }).connect(reverb);
-
-        const scaleNotes = ["D4", "F4", "A4", "C5", "E5", "G4", "A3"];
-        let step = 0;
-        melodyLoop = new Tone.Loop(time => {
-          synthPad.triggerAttackRelease(scaleNotes[step % scaleNotes.length], "2n", time);
-          step++;
-        }, "2n");
         audioInitialized = true;
       } catch (e) { }
     }
@@ -793,8 +770,7 @@
 
       if (!filePlaying) {
         if (bgmFileMissing || bgmAudio.error) {
-          bgmFileMissing = true;
-          startSynthScore();            // music.mp3 really is missing → built-in score
+          bgmFileMissing = true;        // music.mp3 really is missing → stay silent (no built-in score)
         } else {
           throw new Error("audio blocked"); // browser blocked it → ask for another tap
         }
@@ -806,8 +782,6 @@
 
     function stopAllAudio() {
       try { bgmAudio.pause(); } catch (e) { }
-      try { if (melodyLoop) melodyLoop.stop(); } catch (e) { }
-      try { if (typeof Tone !== "undefined") Tone.Transport.stop(); } catch (e) { }
       isPlayingAudio = false;
       setAudioIcons(false);
     }
@@ -833,7 +807,7 @@
       try {
         if (!isPlayingAudio) {
           await startCustomOrSynthAudio();
-          showToast(bgmFileMissing ? "Ambient Score & SFX Enabled" : "Music & SFX Enabled ♪");
+          showToast(bgmFileMissing ? "music.mp3 not found next to index.html" : "Music On ♪");
         } else {
           userMuted = true;
           stopAllAudio();
