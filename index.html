@@ -846,23 +846,23 @@
 
     btnAudio.addEventListener("click", toggleAmbientAudio);
 
-    // Start the music on the player's first tap / key press (browsers don't allow audio before that)
-    let autoStartDone = false;
+    // Music plays all the time: try at page load, and if the browser blocks it,
+    // start it on the first tap / key press (retry until it really plays)
     const AUTO_EVENTS = ["click", "touchend", "keydown"];
-    function autoStartAudio(e) {
-      if (autoStartDone) return;
-      autoStartDone = true;
+    function removeAutoStart() {
       AUTO_EVENTS.forEach(ev => window.removeEventListener(ev, autoStartAudio, true));
-      if (e.target && e.target.closest && e.target.closest("#btnAudio")) return; // the speaker button handles itself
-      if (!isPlayingAudio && !userMuted) startCustomOrSynthAudio().catch(() => { });
+    }
+    async function autoStartAudio(e) {
+      if (isPlayingAudio) { removeAutoStart(); return; }
+      if (e && e.target && e.target.closest && e.target.closest("#btnAudio")) return; // speaker button handles itself
+      if (userMuted) return;
+      try { await startCustomOrSynthAudio(); removeAutoStart(); } catch (err) { /* keep listening */ }
     }
     AUTO_EVENTS.forEach(ev => window.addEventListener(ev, autoStartAudio, true));
 
-    // Pause the song while the page is in the background, resume when back
+    // Keep the song going; if the browser paused it in the background, resume when the player returns
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        if (isPlayingAudio) { try { bgmAudio.pause(); } catch (e) { } }
-      } else if (isPlayingAudio && !bgmFileMissing) {
+      if (!document.hidden && isPlayingAudio && !bgmFileMissing && bgmAudio.paused) {
         bgmAudio.play().catch(() => { });
       }
     });
@@ -2952,6 +2952,7 @@
       lastDayIdx = getDayIndex();
       updateLockScreen();
       requestAnimationFrame(gameLoop);
+      startCustomOrSynthAudio().catch(() => { }); // autoplay if the browser allows it
       setInterval(tickCalendar, 1000);
       document.addEventListener("visibilitychange", async () => {
         if (!document.hidden) { await syncServerTime(); tickCalendar(); }
