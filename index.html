@@ -407,7 +407,7 @@
     // ★ FINALE REDIRECT LINK, CUSTOM BGM & DAILY UNLOCK CALENDAR ★
     // ============================================================================
     const FINAL_REDIRECT_URL = "https://example.com";
-    // Drop a file named "music.mp3" in the same folder as index.html, OR set any path/URL below:
+    // Put a file named "music.mp3" in the SAME folder as index.html (exact lowercase name), OR set another path/URL below:
     const CUSTOM_BGM_URL = "./music.mp3";
 
     // Daily Unlock Schedule: Dec 5, 2026 = Stage 1 ... Dec 19 = Stage 15, Dec 20 = Rising Star
@@ -717,79 +717,99 @@
       state.shakeIntensity = intensity;
     }
 
-    // Procedural Sound Effects + Custom BGM Audio
+    // Procedural Sound Effects + Background Music (music.mp3 next to index.html, synth as fallback)
     let audioInitialized = false;
     let isPlayingAudio = false;
+    let userMuted = false;
     let synthPad = null;
     let sfxSynth = null;
     let melodyLoop = null;
 
     const bgmAudio = new Audio();
     bgmAudio.loop = true;
+    bgmAudio.preload = "auto";
     bgmAudio.volume = 0.7;
-    let customBgmSrc = "";
-    if (CUSTOM_BGM_URL) customBgmSrc = CUSTOM_BGM_URL;
-    if (customBgmSrc) bgmAudio.src = customBgmSrc;
+    let bgmFileMissing = !CUSTOM_BGM_URL;
+    if (CUSTOM_BGM_URL) bgmAudio.src = new URL(CUSTOM_BGM_URL, document.baseURI).href;
 
-    // If default ./music.mp3 is not found, seamlessly fall back to built-in synth
+    function setAudioIcons(on) {
+      document.getElementById("iconAudioOn").classList.toggle("hidden", !on);
+      document.getElementById("iconAudioOff").classList.toggle("hidden", on);
+    }
+
+    function startSynthScore() {
+      if (!audioInitialized || !melodyLoop) return;
+      try { Tone.Transport.start(); melodyLoop.start(0); } catch (e) { }
+    }
+
+    bgmAudio.addEventListener("canplay", () => { bgmFileMissing = false; });
     bgmAudio.addEventListener("error", () => {
-      if (customBgmSrc === "./music.mp3") {
-        customBgmSrc = "";
-        updateBgmStatusUI();
-        if (isPlayingAudio && melodyLoop) {
-          try { Tone.Transport.start(); melodyLoop.start(0); } catch (e) { }
-        }
+      bgmFileMissing = true;
+      console.warn("music.mp3 could not be loaded:", bgmAudio.src);
+      if (isPlayingAudio) {
+        showToast("music.mp3 not found — using built-in score");
+        startSynthScore();
       }
     });
 
-    function updateBgmStatusUI() { }
+    async function initToneEngine(tonePromise) {
+      if (audioInitialized || typeof Tone === "undefined") return;
+      try {
+        await tonePromise;
+        const reverb = new Tone.Reverb({ decay: 4, wet: 0.5 }).toDestination();
+        synthPad = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: "triangle" },
+          envelope: { attack: 1.2, decay: 1.0, sustain: 0.5, release: 2.0 },
+          volume: -20
+        }).connect(reverb);
+
+        sfxSynth = new Tone.Synth({
+          oscillator: { type: "sine" },
+          envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 },
+          volume: -10
+        }).connect(reverb);
+
+        const scaleNotes = ["D4", "F4", "A4", "C5", "E5", "G4", "A3"];
+        let step = 0;
+        melodyLoop = new Tone.Loop(time => {
+          synthPad.triggerAttackRelease(scaleNotes[step % scaleNotes.length], "2n", time);
+          step++;
+        }, "2n");
+        audioInitialized = true;
+      } catch (e) { }
+    }
 
     async function startCustomOrSynthAudio() {
-      try {
-        if (!audioInitialized && typeof Tone !== "undefined") {
-          await Tone.start();
-          const reverb = new Tone.Reverb({ decay: 4, wet: 0.5 }).toDestination();
-          synthPad = new Tone.PolySynth(Tone.Synth, {
-            oscillator: { type: "triangle" },
-            envelope: { attack: 1.2, decay: 1.0, sustain: 0.5, release: 2.0 },
-            volume: -20
-          }).connect(reverb);
-
-          sfxSynth = new Tone.Synth({
-            oscillator: { type: "sine" },
-            envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 },
-            volume: -10
-          }).connect(reverb);
-
-          const scaleNotes = ["D4", "F4", "A4", "C5", "E5", "G4", "A3"];
-          let step = 0;
-          melodyLoop = new Tone.Loop(time => {
-            synthPad.triggerAttackRelease(scaleNotes[step % scaleNotes.length], "2n", time);
-            step++;
-          }, "2n");
-          audioInitialized = true;
+      // Fire play() and Tone.start() right away (before any await) so the tap still counts as a
+      // "user gesture" — phones/Safari silently block audio otherwise.
+      const tonePromise = (typeof Tone !== "undefined") ? Tone.start() : Promise.resolve();
+      let filePlaying = false;
+      if (!bgmFileMissing) {
+        try { await bgmAudio.play(); filePlaying = true; } catch (e) {
+          if (e && e.name === "NotSupportedError") bgmFileMissing = true; // file not found / unreadable
         }
-      } catch (e) { }
+      }
+      await initToneEngine(tonePromise);
 
-      if (customBgmSrc) {
-        if (melodyLoop) try { melodyLoop.stop(); } catch (e) { }
-        try { await bgmAudio.play(); } catch (e) {
-          if (customBgmSrc === "./music.mp3") {
-            customBgmSrc = "";
-            updateBgmStatusUI();
-            if (melodyLoop) { Tone.Transport.start(); melodyLoop.start(0); }
-          } else {
-            throw e;
-          }
+      if (!filePlaying) {
+        if (bgmFileMissing || bgmAudio.error) {
+          bgmFileMissing = true;
+          startSynthScore();            // music.mp3 really is missing → built-in score
+        } else {
+          throw new Error("audio blocked"); // browser blocked it → ask for another tap
         }
-      } else if (melodyLoop) {
-        bgmAudio.pause();
-        Tone.Transport.start();
-        melodyLoop.start(0);
       }
       isPlayingAudio = true;
-      document.getElementById("iconAudioOff").classList.add("hidden");
-      document.getElementById("iconAudioOn").classList.remove("hidden");
+      userMuted = false;
+      setAudioIcons(true);
+    }
+
+    function stopAllAudio() {
+      try { bgmAudio.pause(); } catch (e) { }
+      try { if (melodyLoop) melodyLoop.stop(); } catch (e) { }
+      try { if (typeof Tone !== "undefined") Tone.Transport.stop(); } catch (e) { }
+      isPlayingAudio = false;
+      setAudioIcons(false);
     }
 
     function playSFX(type, noteOverride = null) {
@@ -813,22 +833,39 @@
       try {
         if (!isPlayingAudio) {
           await startCustomOrSynthAudio();
-          showToast(customBgmSrc ? "Custom Music & SFX Enabled" : "Ambient Score & SFX Enabled");
+          showToast(bgmFileMissing ? "Ambient Score & SFX Enabled" : "Music & SFX Enabled ♪");
         } else {
-          if (melodyLoop) melodyLoop.stop();
-          bgmAudio.pause();
-          Tone.Transport.stop();
-          isPlayingAudio = false;
-          document.getElementById("iconAudioOn").classList.add("hidden");
-          document.getElementById("iconAudioOff").classList.remove("hidden");
+          userMuted = true;
+          stopAllAudio();
           showToast("Audio Muted");
         }
       } catch (err) {
-        showToast("Click again to enable audio");
+        showToast("Tap the speaker again to enable audio");
       }
     }
 
     btnAudio.addEventListener("click", toggleAmbientAudio);
+
+    // Start the music on the player's first tap / key press (browsers don't allow audio before that)
+    let autoStartDone = false;
+    const AUTO_EVENTS = ["click", "touchend", "keydown"];
+    function autoStartAudio(e) {
+      if (autoStartDone) return;
+      autoStartDone = true;
+      AUTO_EVENTS.forEach(ev => window.removeEventListener(ev, autoStartAudio, true));
+      if (e.target && e.target.closest && e.target.closest("#btnAudio")) return; // the speaker button handles itself
+      if (!isPlayingAudio && !userMuted) startCustomOrSynthAudio().catch(() => { });
+    }
+    AUTO_EVENTS.forEach(ev => window.addEventListener(ev, autoStartAudio, true));
+
+    // Pause the song while the page is in the background, resume when back
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (isPlayingAudio) { try { bgmAudio.pause(); } catch (e) { } }
+      } else if (isPlayingAudio && !bgmFileMissing) {
+        bgmAudio.play().catch(() => { });
+      }
+    });
 
     function releaseGlobalHold() {
       if (state.currentScene === 12 && state.puzzle) state.puzzle.isHolding = false;
