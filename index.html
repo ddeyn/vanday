@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TREK • 15-Stage Pixel Odyssey</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tone.js for procedural ambient score & interactive SFX -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #04060c;
+      color: #f8fafc;
+      overflow: hidden;
+      user-select: none;
+    }
+    .font-pixel { font-family: 'Silkscreen', monospace; }
+    .font-cinema { font-family: 'Cinzel', Georgia, serif; }
+    canvas#pixelCanvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+    .letterbox-bar {
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.edit-mode .letterbox-top { transform: translateY(-100%); }
+    body.edit-mode .letterbox-bottom { transform: translateY(100%); }
+    .cinema-vignette {
+      background: radial-gradient(circle at center, transparent 52%, rgba(2, 4, 9, 0.88) 100%);
+      pointer-events: none;
+    }
+    .film-grain {
+      background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+      background-size: 3px 3px;
+      pointer-events: none;
+    }
+    .subtitle-shadow {
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98), 0 0 28px rgba(0, 0, 0, 0.9), 1px 1px 0 #000, -1px -1px 0 #000;
+    }
+    .pixel-btn {
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+    }
+    .pixel-btn:hover { filter: brightness(1.08); }
+    .pixel-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.75);
+    }
+    textarea::-webkit-scrollbar, .custom-scroll::-webkit-scrollbar { width: 4px; }
+    textarea::-webkit-scrollbar-thumb, .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(251, 191, 36, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen relative flex flex-col justify-between">
+
+  <!-- Fullscreen Interactive Game Canvas -->
+  <div id="canvasWrapper" class="fixed inset-0 z-0">
+    <canvas id="pixelCanvas"></canvas>
+    <div class="cinema-vignette fixed inset-0"></div>
+    <div class="film-grain fixed inset-0"></div>
+  </div>
+
+  <!-- Warp Flash Overlay (for Finale Star Teleport) -->
+  <div id="warpFlash" class="fixed inset-0 z-50 bg-amber-100 opacity-0 pointer-events-none transition-opacity duration-700"></div>
+
+  <!-- Widescreen Cinematic Letterbox Bars -->
+  <div class="letterbox-bar letterbox-top fixed top-0 inset-x-0 h-11 sm:h-14 bg-[#030408] z-10 border-b border-amber-500/15 pointer-events-none"></div>
+  <div class="letterbox-bar letterbox-bottom fixed bottom-0 inset-x-0 h-11 sm:h-14 bg-[#030408] z-10 border-t border-amber-500/15 pointer-events-none"></div>
+
+  <!-- Top Wrapper: Header + Compact Top Objective Banner -->
+  <div class="relative z-20 w-full flex flex-col items-center pointer-events-none">
+    <header class="w-full flex items-center justify-between px-4 sm:px-8 pt-2.5 sm:pt-3.5 pointer-events-auto gap-2">
+      <div class="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm text-amber-100/90 flex-wrap">
+        <span class="font-pixel text-[10px] sm:text-xs tracking-wider px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-amber-300">TREK</span>
+        <span id="sceneBadge" class="font-pixel text-[11px] sm:text-xs text-amber-400">STAGE 01/15</span>
+        <span class="opacity-35 hidden sm:inline">|</span>
+        <span id="sceneTitle" class="font-bold tracking-wide text-slate-100">Call of the Sacred Tree</span>
+        <span id="stageStatusPill" class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-amber-500/20 border border-amber-400/40 text-amber-300">
+          ACTIVE
+        </span>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <span id="totalSolvedBadge" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-full bg-slate-950/75 border border-white/10 text-[11px] font-pixel text-emerald-300">
+          0/15 CLEARED
+        </span>
+
+        <button id="btnAudio" title="Toggle Music & SFX" class="p-2 rounded-full bg-slate-950/70 hover:bg-slate-900 border border-white/15 text-amber-300 transition active:scale-95">
+          <svg id="iconAudioOff" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/></svg>
+          <svg id="iconAudioOn" class="w-4 h-4 hidden text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+        </button>
+
+        <button id="btnMusicSetup" title="Custom Background Music" class="px-2.5 py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-amber-200 text-xs font-semibold transition active:scale-95">
+          ♪ Music
+        </button>
+
+        <button id="btnChapters" class="px-3 py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-slate-200 text-xs font-semibold transition active:scale-95">
+          Stages
+        </button>
+
+        <button id="btnResetPuzzle" title="Reset Current Mini-Game" class="px-3 py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-amber-200 text-xs font-semibold transition active:scale-95">
+          Reset
+        </button>
+
+        <button id="btnToggleMode" class="px-3 py-1.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-slate-100 text-xs font-semibold transition active:scale-95">
+          Edit Story
+        </button>
+
+        <button id="btnExport" title="Export Standalone HTML Game" class="p-2 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-emerald-300 transition active:scale-95">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Objective Banner (Top under Header) -->
+    <div id="puzzleBanner" class="pointer-events-auto mx-4 mt-2.5 sm:mt-3.5 px-4 py-1.5 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-amber-400/25 shadow-xl max-w-2xl text-center transition-all duration-500">
+      <div class="flex items-center justify-center gap-2.5 text-xs sm:text-sm font-semibold text-amber-100/90">
+        <span id="puzzleObjectiveText">Follow the golden firefly sequence pulsing across the dark roots</span>
+        <span id="puzzleProgressBadge" class="font-pixel text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">0 / 4</span>
+      </div>
+      <div id="puzzleActionBar" class="mt-1.5 empty:hidden flex flex-wrap items-center justify-center gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Stage Select Modal -->
+  <div id="chaptersModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-2xl bg-slate-950/95 border border-amber-400/30 rounded-2xl p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="font-pixel text-sm text-amber-400 tracking-wider">CHAPTER SELECT // 15 MINI-GAMES</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Select any stage in Dan Heng's odyssey — clear all 15 to unlock the Rising Star</p>
+        </div>
+        <button id="btnCloseChapters" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs text-slate-300">Close</button>
+      </div>
+      <div id="chaptersGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2 max-h-[60vh] overflow-y-auto custom-scroll pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Custom Music Modal -->
+  <div id="musicModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md bg-slate-950/95 border border-amber-400/30 rounded-2xl p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-pixel text-sm text-amber-400 tracking-wider">CUSTOM MUSIC // BGM</h2>
+        <button id="btnCloseMusic" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-xs text-slate-300">Close</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-3">Upload an audio file from your device or paste a direct MP3/OGG/WAV URL. It will loop seamlessly while you play.</p>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-amber-200 mb-1">1. Upload Audio File (MP3 / WAV / OGG)</label>
+          <input id="bgmFileInput" type="file" accept="audio/*" class="w-full text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-amber-400 file:text-slate-950 hover:file:bg-amber-300 cursor-pointer" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-amber-200 mb-1">2. Or Paste Direct Audio URL</label>
+          <div class="flex gap-2">
+            <input id="bgmUrlInput" type="url" placeholder="https://.../track.mp3" class="flex-1 bg-slate-900/80 border border-white/10 focus:border-amber-400/60 rounded-lg px-3 py-1.5 text-xs text-amber-50 focus:outline-none" />
+            <button id="btnApplyBgmUrl" class="pixel-btn px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-xs font-bold">Apply</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between text-xs text-slate-300 mb-1">
+            <span>Music Volume</span>
+            <span id="bgmVolumeLabel" class="font-pixel text-amber-300">70%</span>
+          </div>
+          <input id="bgmVolumeSlider" type="range" min="0" max="100" value="70" class="w-full accent-amber-400 cursor-pointer" />
+        </div>
+
+        <div class="pt-2 border-t border-white/10 flex items-center justify-between">
+          <span id="bgmStatusText" class="text-[11px] text-slate-400 truncate max-w-[200px]">Source: Built-in Synth</span>
+          <button id="btnResetBgm" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/10 text-[11px] text-amber-200">Use Built-in Synth</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="fixed top-28 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-slate-950/95 border border-amber-400/50 text-amber-200 text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <!-- Post-Stage Cutscene Overlay Banner -->
+  <div id="cutsceneBadge" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 hidden px-4 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-pixel tracking-widest uppercase backdrop-blur-sm">
+    ★ CUTSCENE • RESONANCE UNLOCKED ★
+  </div>
+
+  <!-- Bottom Area -->
+  <footer class="relative z-20 w-full flex flex-col items-center px-4 sm:px-8 pb-3 sm:pb-4">
+    <div id="cinemaSubtitleContainer" class="w-full max-w-3xl text-center mb-3 sm:mb-5 transition-all duration-500">
+      <p id="cinemaTextDisplay" class="font-cinema subtitle-shadow text-sm sm:text-lg md:text-xl leading-relaxed font-medium text-amber-50 min-h-[3rem] px-3 tracking-wide"></p>
+      <div id="nextStageBtnContainer" class="hidden mt-2 flex justify-center gap-2">
+        <button id="btnAdvanceStage" class="pixel-btn px-5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center gap-2">
+          <span>Stage Complete • Next Stage</span>
+          <span>→</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Story Editor -->
+    <div id="editPanelContainer" class="hidden w-full max-w-xl bg-slate-950/85 backdrop-blur-md border border-amber-400/30 rounded-2xl p-3 sm:p-4 shadow-2xl mb-3">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs text-amber-300/90 font-semibold">Custom Story Line (revealed when this stage is cleared):</span>
+        <div class="flex items-center gap-1.5">
+          <button data-color="#fef3c7" class="color-dot w-4 h-4 rounded-full bg-amber-100 border border-white/40"></button>
+          <button data-color="#a7f3d0" class="color-dot w-4 h-4 rounded-full bg-emerald-200 border border-white/40"></button>
+          <button data-color="#e0f2fe" class="color-dot w-4 h-4 rounded-full bg-sky-100 border border-white/40"></button>
+        </div>
+      </div>
+      <textarea
+        id="messageInput"
+        rows="2"
+        maxlength="320"
+        placeholder="Write your custom story line here..."
+        class="w-full bg-slate-900/75 border border-white/10 focus:border-amber-400/60 rounded-xl p-2.5 text-sm leading-relaxed text-amber-50 placeholder-slate-500 focus:outline-none resize-none transition"
+      ></textarea>
+    </div>
+
+    <!-- Stage Timeline -->
+    <div class="w-full max-w-3xl flex items-center gap-3">
+      <button id="btnPrev" class="text-slate-300 hover:text-amber-300 text-xs font-semibold px-2 py-1 transition active:scale-95">← Prev</button>
+      <div id="sceneTimeline" class="flex-1 flex items-center gap-1"></div>
+      <button id="btnNext" class="text-slate-300 hover:text-amber-300 text-xs font-semibold px-2 py-1 transition active:scale-95">Next →</button>
+    </div>
+  </footer>
+
+  <script>
+    // ============================================================================
+    // ★ FINALE REDIRECT LINK & CUSTOM BGM — PUT YOUR OWN LINKS/FILES HERE ★
+    // ============================================================================
+    const FINAL_REDIRECT_URL = "https://example.com";
+    // Drop a file named "music.mp3" in the same folder as index.html, OR set any path/URL below:
+    const CUSTOM_BGM_URL = "./music.mp3";
+
+    // ============================================================================
+    // 1. 15 UNIQUE MINI-GAME STAGES DATA
+    // ============================================================================
+    const SCENES = [
+      {
+        id: 0,
+        badge: "STAGE 01/15",
+        title: "Call of the Sacred Tree",
+        objective: "Memory: Repeat the 4-root golden firefly sequence",
+        defaultText: "Ancient Sacred Tree, lend me your roots. With the Coreflame I carry, let me resonate with this land."
+      },
+      {
+        id: 1,
+        badge: "STAGE 02/15",
+        title: "Space as Map, Time as Compass",
+        objective: "Astrolabe: Rotate all 3 rings so their gems point to the Polar Star",
+        defaultText: "With space as my map and time as my compass, I will find that one singular point."
+      },
+      {
+        id: 2,
+        badge: "STAGE 03/15",
+        title: "Roots Beneath the Crust",
+        objective: "Rune Grid: Click tiles to toggle neighbors until all 9 runes glow gold",
+        defaultText: "I follow your roots into the ancient depths of the earth, searching beneath silent stone for your trace."
+      },
+      {
+        id: 3,
+        badge: "STAGE 04/15",
+        title: "Foundation of Mountains",
+        objective: "Stacker: Press SPACE or Drop Stone when each monolith aligns over the peak",
+        defaultText: "On this journey, I will become the foundation stone of the mountains, unshaken by any weight."
+      },
+      {
+        id: 4,
+        badge: "STAGE 05/15",
+        title: "Bearing the Towering Cities",
+        objective: "Scale Balance: Add or remove rune weights to balance Okhema's scale to 0",
+        defaultText: "I will bear the towering cities upon my shoulders, and guard the light of Okhema from oblivion."
+      },
+      {
+        id: 5,
+        badge: "STAGE 06/15",
+        title: "Every Mountain & Valley",
+        objective: "Runner: Press SPACE or click to jump over 5 approaching jagged chasms",
+        defaultText: "Even if I must cross every mountain and valley on my own two feet... I will never falter."
+      },
+      {
+        id: 6,
+        badge: "STAGE 07/15",
+        title: "Into the Crashing Tides",
+        objective: "Catcher: Move left/right (Mouse or A/D) to catch 6 frost crystals & dodge crimson shards",
+        defaultText: "I merge with the currents of the crashing tides, facing the surging abyss with an unwavering heart."
+      },
+      {
+        id: 7,
+        badge: "STAGE 08/15",
+        title: "Wastes of Eternal Frost",
+        objective: "Blizzard: Ignite all 4 frost beacons only when the storm orb is gold & calm",
+        defaultText: "Crossing uncharted wastes, spreading eternal snow and frost—my footsteps carved into frozen time."
+      },
+      {
+        id: 8,
+        badge: "STAGE 09/15",
+        title: "Cycle of Day & Night",
+        objective: "Eclipse: Press SPACE or Lock Orbit when Sun & Moon cross the top reticle",
+        defaultText: "Entwined in the cycle of day and night, I watch dawn and dusk collide for that fleeting instant."
+      },
+      {
+        id: 9,
+        badge: "STAGE 10/15",
+        title: "Darkness Before All Things",
+        objective: "Sonar Hunt: Click to emit sonar waves, then click the 5 revealed memory sparks",
+        defaultText: "Diving into the deepest abyss of this world, adrift in the darkness that preceded all things."
+      },
+      {
+        id: 10,
+        badge: "STAGE 11/15",
+        title: "Labyrinth & Companions' Sight",
+        objective: "Maze: Use Arrows / WASD / D-pad to guide the lantern to your companions",
+        defaultText: "When will I lead you out of this maze? Not by my eyes alone—together, we will see the way!"
+      },
+      {
+        id: 11,
+        badge: "STAGE 12/15",
+        title: "You Who Free Us",
+        objective: "Rhythm Ring: Click each of the 4 sigils as the expanding golden wave crosses it",
+        defaultText: "Perhaps it was never me saving you alone... it was always you who set us free!"
+      },
+      {
+        id: 12,
+        badge: "STAGE 13/15",
+        title: "Rise of Permansor Terrae",
+        objective: "Resonance: Hold SPACE or button to keep energy inside the golden zone",
+        defaultText: "Let us brace ourselves and press forward—for in the heart of the storm, we will find our answers!"
+      },
+      {
+        id: 13,
+        badge: "STAGE 14/15",
+        title: "Wake Up & Move On",
+        objective: "Wind Dash: Tap SPACE or click rapidly to bridge the star-span against the wind",
+        defaultText: "Wake up... and move on! Across all distances and shadows, my hand reaches yours—I will bring you home."
+      },
+      {
+        id: 14,
+        badge: "STAGE 15/15",
+        title: "All That Grows Upon You",
+        objective: "Bloom Cipher: Awaken the 5 seeds matching the trunk's color rings from top to bottom",
+        defaultText: "I am Earth, and all that grows upon it. I... am you."
+      }
+    ];
+
+    const STORAGE_KEY = "trek_15_minigames_v2";
+
+    const state = {
+      currentScene: 0,
+      prevScene: 0,
+      transitionProgress: 1,
+      transitionDir: 1,
+      sceneTime: 0,
+      isEditMode: false,
+      isCutscene: false,
+      cutsceneTimer: 0,
+      isFinale: false,
+      finaleHold: 0,
+      finaleHolding: false,
+      finaleWarping: false,
+      textColor: "#fef3c7",
+      messages: SCENES.map(s => s.defaultText),
+      solvedStages: new Array(SCENES.length).fill(false),
+      typewriterIndex: 0,
+      typewriterTimer: 0,
+      particles: [],
+      ambientParticles: [],
+      shakeTimer: 0,
+      shakeIntensity: 0,
+      pointerX: 140,
+      puzzle: {}
+    };
+
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.messages) && parsed.messages.length === SCENES.length) {
+          state.messages = parsed.messages;
+        }
+        if (parsed.textColor) state.textColor = parsed.textColor;
+      }
+    } catch (e) {}
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          messages: state.messages,
+          textColor: state.textColor
+        }));
+      } catch (e) {}
+    }
+
+    // ============================================================================
+    // 2. DOM REFERENCES & PROCEDURAL AUDIO (Tone.js)
+    // ============================================================================
+    const canvas = document.getElementById("pixelCanvas");
+    const ctx = canvas.getContext("2d");
+    const warpFlash = document.getElementById("warpFlash");
+
+    const sceneBadge = document.getElementById("sceneBadge");
+    const sceneTitle = document.getElementById("sceneTitle");
+    const stageStatusPill = document.getElementById("stageStatusPill");
+    const totalSolvedBadge = document.getElementById("totalSolvedBadge");
+    const puzzleObjectiveText = document.getElementById("puzzleObjectiveText");
+    const puzzleProgressBadge = document.getElementById("puzzleProgressBadge");
+    const puzzleActionBar = document.getElementById("puzzleActionBar");
+    const puzzleBanner = document.getElementById("puzzleBanner");
+    const cutsceneBadge = document.getElementById("cutsceneBadge");
+
+    const chaptersModal = document.getElementById("chaptersModal");
+    const chaptersGrid = document.getElementById("chaptersGrid");
+    const btnChapters = document.getElementById("btnChapters");
+    const btnCloseChapters = document.getElementById("btnCloseChapters");
+
+    const messageInput = document.getElementById("messageInput");
+    const cinemaSubtitleContainer = document.getElementById("cinemaSubtitleContainer");
+    const editPanelContainer = document.getElementById("editPanelContainer");
+    const cinemaTextDisplay = document.getElementById("cinemaTextDisplay");
+    const nextStageBtnContainer = document.getElementById("nextStageBtnContainer");
+    const btnAdvanceStage = document.getElementById("btnAdvanceStage");
+    const sceneTimeline = document.getElementById("sceneTimeline");
+    const toastBox = document.getElementById("toastBox");
+
+    const btnPrev = document.getElementById("btnPrev");
+    const btnNext = document.getElementById("btnNext");
+    const btnResetPuzzle = document.getElementById("btnResetPuzzle");
+    const btnToggleMode = document.getElementById("btnToggleMode");
+    const btnAudio = document.getElementById("btnAudio");
+    const btnExport = document.getElementById("btnExport");
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      toastBox.textContent = msg;
+      toastBox.style.opacity = "1";
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => { toastBox.style.opacity = "0"; }, 2200);
+    }
+
+    function spawnParticles(x, y, color, count = 14, speed = 50) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (0.3 + Math.random() * 0.85) * speed;
+        state.particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 10,
+          life: 0.45 + Math.random() * 0.55,
+          color,
+          size: Math.random() > 0.6 ? 2 : 1
+        });
+      }
+    }
+
+    function triggerShake(duration = 0.22, intensity = 3) {
+      state.shakeTimer = duration;
+      state.shakeIntensity = intensity;
+    }
+
+    // Procedural Sound Effects + Custom BGM Audio
+    let audioInitialized = false;
+    let isPlayingAudio = false;
+    let synthPad = null;
+    let sfxSynth = null;
+    let melodyLoop = null;
+
+    const BGM_STORAGE_KEY = "trek_custom_bgm_url_v1";
+    const bgmAudio = new Audio();
+    bgmAudio.loop = true;
+    bgmAudio.volume = 0.7;
+    let customBgmSrc = "";
+    try {
+      const savedBgm = localStorage.getItem(BGM_STORAGE_KEY);
+      if (savedBgm) customBgmSrc = savedBgm;
+      else if (CUSTOM_BGM_URL) customBgmSrc = CUSTOM_BGM_URL;
+    } catch (e) {
+      if (CUSTOM_BGM_URL) customBgmSrc = CUSTOM_BGM_URL;
+    }
+    if (customBgmSrc) bgmAudio.src = customBgmSrc;
+
+    // If default ./music.mp3 is not found, seamlessly fall back to built-in synth
+    bgmAudio.addEventListener("error", () => {
+      if (customBgmSrc === "./music.mp3") {
+        customBgmSrc = "";
+        updateBgmStatusUI();
+        if (isPlayingAudio && melodyLoop) {
+          try { Tone.Transport.start(); melodyLoop.start(0); } catch (e) {}
+        }
+      }
+    });
+
+    const musicModal = document.getElementById("musicModal");
+    const btnMusicSetup = document.getElementById("btnMusicSetup");
+    const btnCloseMusic = document.getElementById("btnCloseMusic");
+    const bgmFileInput = document.getElementById("bgmFileInput");
+    const bgmUrlInput = document.getElementById("bgmUrlInput");
+    const btnApplyBgmUrl = document.getElementById("btnApplyBgmUrl");
+    const bgmVolumeSlider = document.getElementById("bgmVolumeSlider");
+    const bgmVolumeLabel = document.getElementById("bgmVolumeLabel");
+    const bgmStatusText = document.getElementById("bgmStatusText");
+    const btnResetBgm = document.getElementById("btnResetBgm");
+
+    function updateBgmStatusUI() {
+      bgmStatusText.textContent = customBgmSrc ? "Source: Custom Track ♪" : "Source: Built-in Synth";
+      if (customBgmSrc && !customBgmSrc.startsWith("blob:")) {
+        bgmUrlInput.value = customBgmSrc;
+      }
+    }
+    updateBgmStatusUI();
+
+    btnMusicSetup.addEventListener("click", () => {
+      updateBgmStatusUI();
+      musicModal.classList.remove("hidden");
+      musicModal.classList.add("flex");
+    });
+    btnCloseMusic.addEventListener("click", () => {
+      musicModal.classList.add("hidden");
+      musicModal.classList.remove("flex");
+    });
+    musicModal.addEventListener("click", e => {
+      if (e.target === musicModal) {
+        musicModal.classList.add("hidden");
+        musicModal.classList.remove("flex");
+      }
+    });
+
+    bgmVolumeSlider.addEventListener("input", () => {
+      const v = Number(bgmVolumeSlider.value);
+      bgmAudio.volume = v / 100;
+      bgmVolumeLabel.textContent = `${v}%`;
+    });
+
+    async function startCustomOrSynthAudio() {
+      try {
+        if (!audioInitialized && typeof Tone !== "undefined") {
+          await Tone.start();
+          const reverb = new Tone.Reverb({ decay: 4, wet: 0.5 }).toDestination();
+          synthPad = new Tone.PolySynth(Tone.Synth, {
+            oscillator: { type: "triangle" },
+            envelope: { attack: 1.2, decay: 1.0, sustain: 0.5, release: 2.0 },
+            volume: -20
+          }).connect(reverb);
+
+          sfxSynth = new Tone.Synth({
+            oscillator: { type: "sine" },
+            envelope: { attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 },
+            volume: -10
+          }).connect(reverb);
+
+          const scaleNotes = ["D4", "F4", "A4", "C5", "E5", "G4", "A3"];
+          let step = 0;
+          melodyLoop = new Tone.Loop(time => {
+            synthPad.triggerAttackRelease(scaleNotes[step % scaleNotes.length], "2n", time);
+            step++;
+          }, "2n");
+          audioInitialized = true;
+        }
+      } catch (e) {}
+
+      if (customBgmSrc) {
+        if (melodyLoop) try { melodyLoop.stop(); } catch (e) {}
+        try { await bgmAudio.play(); } catch (e) {
+          if (customBgmSrc === "./music.mp3") {
+            customBgmSrc = "";
+            updateBgmStatusUI();
+            if (melodyLoop) { Tone.Transport.start(); melodyLoop.start(0); }
+          } else {
+            throw e;
+          }
+        }
+      } else if (melodyLoop) {
+        bgmAudio.pause();
+        Tone.Transport.start();
+        melodyLoop.start(0);
+      }
+      isPlayingAudio = true;
+      document.getElementById("iconAudioOff").classList.add("hidden");
+      document.getElementById("iconAudioOn").classList.remove("hidden");
+    }
+
+    bgmFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      customBgmSrc = URL.createObjectURL(file);
+      bgmAudio.src = customBgmSrc;
+      bgmStatusText.textContent = `Track: ${file.name}`;
+      try {
+        await startCustomOrSynthAudio();
+        showToast(`Playing: ${file.name}`);
+      } catch (err) {
+        showToast("Loaded track — click audio icon to play");
+      }
+    });
+
+    btnApplyBgmUrl.addEventListener("click", async () => {
+      const url = bgmUrlInput.value.trim();
+      if (!url) return;
+      customBgmSrc = url;
+      bgmAudio.src = url;
+      try { localStorage.setItem(BGM_STORAGE_KEY, url); } catch (e) {}
+      updateBgmStatusUI();
+      try {
+        await startCustomOrSynthAudio();
+        showToast("Custom music URL applied!");
+      } catch (err) {
+        showToast("URL saved — check audio format or click speaker icon");
+      }
+    });
+
+    btnResetBgm.addEventListener("click", async () => {
+      customBgmSrc = "";
+      bgmAudio.pause();
+      bgmAudio.removeAttribute("src");
+      bgmUrlInput.value = "";
+      try { localStorage.removeItem(BGM_STORAGE_KEY); } catch (e) {}
+      updateBgmStatusUI();
+      if (isPlayingAudio) {
+        await startCustomOrSynthAudio();
+      }
+      showToast("Switched back to built-in synth score");
+    });
+
+    function playSFX(type, noteOverride = null) {
+      if (!audioInitialized || !sfxSynth) return;
+      try {
+        if (type === "hit") {
+          sfxSynth.triggerAttackRelease(noteOverride || "E5", "16n");
+        } else if (type === "error") {
+          sfxSynth.triggerAttackRelease("C3", "8n");
+        } else if (type === "solve") {
+          const now = Tone.now();
+          sfxSynth.triggerAttackRelease("D5", "16n", now);
+          sfxSynth.triggerAttackRelease("F#5", "16n", now + 0.08);
+          sfxSynth.triggerAttackRelease("A5", "16n", now + 0.16);
+          sfxSynth.triggerAttackRelease("D6", "4n", now + 0.24);
+        }
+      } catch (e) {}
+    }
+
+    async function toggleAmbientAudio() {
+      try {
+        if (!isPlayingAudio) {
+          await startCustomOrSynthAudio();
+          showToast(customBgmSrc ? "Custom Music & SFX Enabled" : "Ambient Score & SFX Enabled");
+        } else {
+          if (melodyLoop) melodyLoop.stop();
+          bgmAudio.pause();
+          Tone.Transport.stop();
+          isPlayingAudio = false;
+          document.getElementById("iconAudioOn").classList.add("hidden");
+          document.getElementById("iconAudioOff").classList.remove("hidden");
+          showToast("Audio Muted");
+        }
+      } catch (err) {
+        showToast("Click again to enable audio");
+      }
+    }
+
+    btnAudio.addEventListener("click", toggleAmbientAudio);
+
+    function releaseGlobalHold() {
+      if (state.currentScene === 12 && state.puzzle) state.puzzle.isHolding = false;
+      if (state.isFinale) state.finaleHolding = false;
+    }
+    window.addEventListener("mouseup", releaseGlobalHold);
+    window.addEventListener("touchend", releaseGlobalHold);
+    window.addEventListener("blur", releaseGlobalHold);
+
+    // ============================================================================
+    // 3. MINI-GAME INITIALIZATION & CUTSCENE / FINALE TRIGGERS
+    // ============================================================================
+    function completeCurrentPuzzle() {
+      if (state.solvedStages[state.currentScene]) return;
+      state.solvedStages[state.currentScene] = true;
+      state.sceneTime = 0;
+      state.isCutscene = true;
+      state.cutsceneTimer = 0;
+      spawnParticles(VW * 0.5, VH * 0.45, "#fde047", 30, 75);
+      spawnParticles(VW * 0.5, VH * 0.45, "#34d399", 20, 60);
+      playSFX("solve");
+      updateSceneUI();
+    }
+
+    function enterFinaleScene() {
+      state.isFinale = true;
+      state.isCutscene = false;
+      state.finaleHold = 0;
+      state.finaleHolding = false;
+      state.finaleWarping = false;
+      state.sceneTime = 0;
+      state.particles = [];
+      updateSceneUI();
+    }
+
+    function initStagePuzzle(idx, preserveIfSolved = false) {
+      if (preserveIfSolved && state.solvedStages[idx]) {
+        updateActionBarUI(idx);
+        return;
+      }
+
+      const cx = Math.floor(VW * 0.5);
+      switch (idx) {
+        case 0: // 1. Simon-Says Root Memory
+          state.puzzle = {
+            nodes: [
+              { id: 0, x: cx - 68, y: Math.floor(VH * 0.80), active: false },
+              { id: 1, x: cx - 24, y: Math.floor(VH * 0.86), active: false },
+              { id: 2, x: cx + 26, y: Math.floor(VH * 0.83), active: false },
+              { id: 3, x: cx + 70, y: Math.floor(VH * 0.78), active: false }
+            ],
+            sequence: [2, 0, 3, 1],
+            step: 0
+          };
+          break;
+        case 1: // 2. Concentric Astrolabe Rings
+          state.puzzle = {
+            rings: [
+              { r: 16, angleIdx: 2, target: 0 },
+              { r: 26, angleIdx: 1, target: 0 },
+              { r: 36, angleIdx: 3, target: 0 }
+            ]
+          };
+          break;
+        case 2: // 3. Lights-Out 3x3 Rune Grid (click Top-Left & Bottom-Right to solve)
+          state.puzzle = {
+            grid: [
+              [false, false, true],
+              [false, true, false],
+              [true, false, false]
+            ]
+          };
+          break;
+        case 3: // 4. Precision Monolith Stacker
+          state.puzzle = {
+            stacked: 0, target: 4, cursorX: cx - 50, dir: 1, speed: 78, blocks: []
+          };
+          break;
+        case 4: // 5. Okhema Cosmic Weight Scale Balance (Target = 7)
+          state.puzzle = {
+            targetWeight: 7,
+            currentWeight: 0,
+            used: [false, false, false, false],
+            weights: [
+              { val: 2, label: "+2" },
+              { val: 4, label: "+4" },
+              { val: 3, label: "+3" },
+              { val: -2, label: "-2" }
+            ]
+          };
+          break;
+        case 5: // 6. Side-Scrolling Mountain & Valley Chasm Jumper
+          state.puzzle = {
+            cleared: 0,
+            target: 5,
+            heroY: 0,
+            heroVy: 0,
+            grounded: true,
+            scrollSpeed: 68,
+            chasmX: VW + 20
+          };
+          break;
+        case 6: // 7. Shoreline Paddle Crystal Catcher
+          state.puzzle = {
+            caught: 0,
+            target: 6,
+            paddleX: cx,
+            crystals: Array.from({ length: 3 }, (_, i) => ({
+              x: 28 + ((i * 75) % Math.max(80, VW - 56)),
+              y: -15 - i * 32,
+              vy: 36 + i * 6
+            })),
+            hazards: Array.from({ length: 2 }, (_, i) => ({
+              x: 55 + ((i * 95) % Math.max(80, VW - 80)),
+              y: -30 - i * 45,
+              vy: 42 + i * 7
+            }))
+          };
+          break;
+        case 7: // 8. Blizzard Calm-Window Beacons
+          state.puzzle = {
+            beacons: [
+              { id: 0, x: cx - 60, y: Math.floor(VH * 0.65), lit: false },
+              { id: 1, x: cx - 20, y: Math.floor(VH * 0.62), lit: false },
+              { id: 2, x: cx + 22, y: Math.floor(VH * 0.66), lit: false },
+              { id: 3, x: cx + 62, y: Math.floor(VH * 0.61), lit: false }
+            ],
+            litCount: 0, stormPhase: 0
+          };
+          break;
+        case 8: // 9. Dual-Orbital Eclipse Lock
+          state.puzzle = { angle: 0.2, speed: 3.1, locked: false };
+          break;
+        case 9: // 10. Abyssal Sonar Hunt
+          state.puzzle = {
+            found: 0, target: 5,
+            sparks: [
+              { x: cx - 65, y: Math.floor(VH * 0.34), found: false, phase: 0.0, revealTimer: 0 },
+              { x: cx + 52, y: Math.floor(VH * 0.28), found: false, phase: 1.4, revealTimer: 0 },
+              { x: cx - 28, y: Math.floor(VH * 0.56), found: false, phase: 2.7, revealTimer: 0 },
+              { x: cx + 68, y: Math.floor(VH * 0.58), found: false, phase: 3.9, revealTimer: 0 },
+              { x: cx + 8,  y: Math.floor(VH * 0.38), found: false, phase: 5.1, revealTimer: 0 }
+            ],
+            ripples: []
+          };
+          break;
+        case 10: // 11. Fog-of-War 2D Maze
+          state.puzzle = {
+            px: cx - 72, py: Math.floor(VH * 0.73),
+            goalX: cx + 56, goalY: Math.floor(VH * 0.28),
+            walls: [
+              { x: cx - 90, y: Math.floor(VH * 0.58), w: 115, h: 6 },
+              { x: cx - 35, y: Math.floor(VH * 0.44), w: 120, h: 6 },
+              { x: cx - 85, y: Math.floor(VH * 0.32), w: 110, h: 6 }
+            ]
+          };
+          break;
+        case 11: // 12. Expanding-Ring Rhythm Sync
+          state.puzzle = {
+            pulseR: 6, maxR: 68,
+            sigils: [
+              { id: 0, x: cx - 54, y: Math.floor(VH * 0.45), color: "#f472b6", bonded: false },
+              { id: 1, x: cx - 22, y: Math.floor(VH * 0.32), color: "#fbbf24", bonded: false },
+              { id: 2, x: cx + 22, y: Math.floor(VH * 0.32), color: "#34d399", bonded: false },
+              { id: 3, x: cx + 54, y: Math.floor(VH * 0.45), color: "#38bdf8", bonded: false }
+            ],
+            bondedCount: 0
+          };
+          break;
+        case 12: // 13. Sweet-Spot Resonance Hold
+          state.puzzle = {
+            charge: 0.15, zoneMin: 0.62, zoneMax: 0.84, holdTime: 0, targetHold: 2.0, isHolding: false
+          };
+          break;
+        case 13: // 14. Astral Wind Dash (Rapid Mash)
+          state.puzzle = { gap: 54 };
+          break;
+        case 14: // 15. Bark-Cipher Bloom Sequence
+          state.puzzle = {
+            sequence: [2, 0, 4, 1, 3],
+            step: 0,
+            spots: [
+              { id: 0, x: cx - 64, y: Math.floor(VH * 0.72), color: "#fde047", done: false },
+              { id: 1, x: cx - 34, y: Math.floor(VH * 0.72), color: "#f472b6", done: false },
+              { id: 2, x: cx + 26, y: Math.floor(VH * 0.72), color: "#34d399", done: false },
+              { id: 3, x: cx + 54, y: Math.floor(VH * 0.72), color: "#fb923c", done: false },
+              { id: 4, x: cx + 82, y: Math.floor(VH * 0.72), color: "#38bdf8", done: false }
+            ]
+          };
+          break;
+      }
+      updateActionBarUI(idx);
+    }
+
+    function updateProgressBadgeOnly(idx) {
+      if (state.isFinale) {
+        const pct = Math.min(100, Math.round(state.finaleHold * 100));
+        puzzleProgressBadge.textContent = `${pct}%`;
+        puzzleProgressBadge.className = "font-pixel text-[11px] px-2 py-0.5 rounded bg-amber-400/25 text-amber-200 shrink-0";
+        return;
+      }
+      if (state.solvedStages[idx]) {
+        puzzleProgressBadge.textContent = "CLEARED ✓";
+        puzzleProgressBadge.className = "font-pixel text-[11px] px-2 py-0.5 rounded bg-emerald-500/25 text-emerald-300 shrink-0";
+        return;
+      }
+      const p = state.puzzle;
+      puzzleProgressBadge.className = "font-pixel text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0";
+      if (idx === 0) puzzleProgressBadge.textContent = `${p.step || 0} / 4`;
+      else if (idx === 1) puzzleProgressBadge.textContent = `${(p.rings || []).filter(r => r.angleIdx === r.target).length} / 3`;
+      else if (idx === 2) {
+        const lit = (p.grid || []).flat().filter(Boolean).length;
+        puzzleProgressBadge.textContent = `${lit} / 9`;
+      }
+      else if (idx === 3) puzzleProgressBadge.textContent = `${p.stacked || 0} / 4`;
+      else if (idx === 4) puzzleProgressBadge.textContent = `${p.currentWeight || 0} / ${p.targetWeight || 7}`;
+      else if (idx === 5) puzzleProgressBadge.textContent = `${p.cleared || 0} / 5`;
+      else if (idx === 6) puzzleProgressBadge.textContent = `${p.caught || 0} / 6`;
+      else if (idx === 7) puzzleProgressBadge.textContent = `${p.litCount || 0} / 4`;
+      else if (idx === 8) puzzleProgressBadge.textContent = "ECLIPSE";
+      else if (idx === 9) puzzleProgressBadge.textContent = `${p.found || 0} / 5`;
+      else if (idx === 10) puzzleProgressBadge.textContent = "MAZE";
+      else if (idx === 11) puzzleProgressBadge.textContent = `${p.bondedCount || 0} / 4`;
+      else if (idx === 12) puzzleProgressBadge.textContent = `${Math.min(100, Math.round(((p.holdTime || 0) / (p.targetHold || 2)) * 100))}%`;
+      else if (idx === 13) puzzleProgressBadge.textContent = `${Math.min(100, Math.round(((54 - (p.gap || 54)) / 42) * 100))}%`;
+      else if (idx === 14) puzzleProgressBadge.textContent = `${p.step || 0} / 5`;
+    }
+
+    function updateActionBarUI(idx) {
+      puzzleActionBar.innerHTML = "";
+      updateProgressBadgeOnly(idx);
+
+      if (state.isFinale) {
+        const holdStarBtn = document.createElement("button");
+        holdStarBtn.className = "pixel-btn px-5 py-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-300 text-slate-950 font-extrabold text-xs";
+        holdStarBtn.textContent = "Hold the Rising Star [SPACE or Hold Star] ★";
+        const startHold = (e) => { e.preventDefault(); state.finaleHolding = true; };
+        const endHold = () => { state.finaleHolding = false; };
+        holdStarBtn.addEventListener("mousedown", startHold);
+        holdStarBtn.addEventListener("touchstart", startHold, { passive: false });
+        holdStarBtn.addEventListener("mouseup", endHold);
+        holdStarBtn.addEventListener("mouseleave", endHold);
+        puzzleActionBar.appendChild(holdStarBtn);
+        return;
+      }
+
+      if (state.solvedStages[idx]) return;
+      const p = state.puzzle;
+
+      if (idx === 1) {
+        ["Inner", "Middle", "Outer"].forEach((lbl, rIdx) => {
+          const btn = document.createElement("button");
+          btn.className = "pixel-btn px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-400/35 text-amber-200 text-xs font-semibold";
+          btn.textContent = `Rotate ${lbl}`;
+          btn.onclick = () => rotateAstrolabeRing(rIdx);
+          puzzleActionBar.appendChild(btn);
+        });
+      } else if (idx === 3) {
+        const btn = document.createElement("button");
+        btn.className = "pixel-btn px-4 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs";
+        btn.textContent = "Drop Monolith [SPACE] ⛰️";
+        btn.onclick = dropMountainBlock;
+        puzzleActionBar.appendChild(btn);
+      } else if (idx === 4 && p.weights) {
+        p.weights.forEach((w, wIdx) => {
+          const btn = document.createElement("button");
+          btn.className = `pixel-btn px-3 py-1 rounded-lg border text-xs font-bold ${
+            p.used[wIdx]
+              ? "bg-amber-400 text-slate-950 border-amber-200"
+              : "bg-slate-800 text-amber-200 border-amber-400/35"
+          }`;
+          btn.textContent = `Stone ${w.label}`;
+          btn.onclick = () => toggleScaleWeight(wIdx);
+          puzzleActionBar.appendChild(btn);
+        });
+      } else if (idx === 5) {
+        const btn = document.createElement("button");
+        btn.className = "pixel-btn px-4 py-1.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs";
+        btn.textContent = "Jump Chasm [SPACE] ⚡";
+        btn.onclick = triggerRunnerJump;
+        puzzleActionBar.appendChild(btn);
+      } else if (idx === 8) {
+        const btn = document.createElement("button");
+        btn.className = "pixel-btn px-4 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs";
+        btn.textContent = "Lock Orbit [SPACE]";
+        btn.onclick = attemptEclipseLock;
+        puzzleActionBar.appendChild(btn);
+      } else if (idx === 10) {
+        [
+          { label: "▲", dx: 0, dy: -12 },
+          { label: "▼", dx: 0, dy: 12 },
+          { label: "◀", dx: -16, dy: 0 },
+          { label: "▶", dx: 16, dy: 0 }
+        ].forEach(d => {
+          const b = document.createElement("button");
+          b.className = "pixel-btn px-3.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-amber-400/30 text-amber-200 text-xs font-bold";
+          b.textContent = d.label;
+          b.onclick = () => moveMazePlayer(d.dx, d.dy);
+          puzzleActionBar.appendChild(b);
+        });
+      } else if (idx === 12) {
+        const holdBtn = document.createElement("button");
+        holdBtn.className = "pixel-btn px-5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950 font-extrabold text-xs";
+        holdBtn.textContent = "Hold & Release Resonance [SPACE] 🔥";
+        const startHold = (e) => { e.preventDefault(); p.isHolding = true; };
+        const endHold = () => { p.isHolding = false; };
+        holdBtn.addEventListener("mousedown", startHold);
+        holdBtn.addEventListener("touchstart", startHold, { passive: false });
+        holdBtn.addEventListener("mouseup", endHold);
+        holdBtn.addEventListener("mouseleave", endHold);
+        puzzleActionBar.appendChild(holdBtn);
+      } else if (idx === 13) {
+        const stepBtn = document.createElement("button");
+        stepBtn.className = "pixel-btn px-4 py-1.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs";
+        stepBtn.textContent = "Stride Forward [SPACE] 🤝";
+        stepBtn.onclick = stepBridgeForward;
+        puzzleActionBar.appendChild(stepBtn);
+      }
+    }
+
+    // Mini-Game Logic Helpers
+    function rotateAstrolabeRing(rIdx) {
+      if (state.currentScene !== 1 || state.solvedStages[1]) return;
+      const p = state.puzzle;
+      const ring = p.rings[rIdx];
+      if (!ring) return;
+      ring.angleIdx = (ring.angleIdx + 1) % 4;
+      spawnParticles(VW * 0.5, VH * 0.42 - ring.r, ring.angleIdx === ring.target ? "#fde047" : "#38bdf8", 10, 38);
+      playSFX("hit", ring.angleIdx === ring.target ? "A5" : "E5");
+      updateProgressBadgeOnly(1);
+      if (p.rings.every(r => r.angleIdx === r.target)) completeCurrentPuzzle();
+    }
+
+    function toggleRuneCell(r, c) {
+      if (state.currentScene !== 2 || state.solvedStages[2]) return;
+      const g = state.puzzle.grid;
+      [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].forEach(([dr, dc]) => {
+        const nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < 3 && nc >= 0 && nc < 3) g[nr][nc] = !g[nr][nc];
+      });
+      const cellX = Math.floor(VW * 0.5) + (c - 1) * 22;
+      const cellY = Math.floor(VH * 0.44) + (r - 1) * 20;
+      spawnParticles(cellX, cellY, "#fde047", 10, 40);
+      playSFX("hit");
+      updateProgressBadgeOnly(2);
+      if (g.flat().every(Boolean)) completeCurrentPuzzle();
+    }
+
+    function dropMountainBlock() {
+      if (state.currentScene !== 3 || state.solvedStages[3]) return;
+      const p = state.puzzle;
+      const cx = Math.floor(VW * 0.5);
+      if (Math.abs(p.cursorX - cx) <= 14) {
+        p.blocks.push(p.cursorX);
+        p.stacked++;
+        p.speed += 14;
+        spawnParticles(p.cursorX, Math.floor(VH * 0.76) - 54 - (p.stacked - 1) * 8, "#fde047", 14, 48);
+        triggerShake(0.15, 2.2);
+        playSFX("hit", "G5");
+        updateProgressBadgeOnly(3);
+        if (p.stacked >= p.target) completeCurrentPuzzle();
+      } else {
+        triggerShake(0.18, 3);
+        playSFX("error");
+        showToast("Missed the peak! Align over the center guide.");
+      }
+    }
+
+    function toggleScaleWeight(wIdx) {
+      if (state.currentScene !== 4 || state.solvedStages[4]) return;
+      const p = state.puzzle;
+      p.used[wIdx] = !p.used[wIdx];
+      p.currentWeight = p.weights.reduce((acc, w, i) => acc + (p.used[i] ? w.val : 0), 0);
+      spawnParticles(VW * 0.5 + 36, Math.floor(VH * 0.52), "#fde047", 10, 35);
+      playSFX("hit", p.currentWeight === p.targetWeight ? "A5" : "E5");
+      updateActionBarUI(4);
+      if (p.currentWeight === p.targetWeight) completeCurrentPuzzle();
+    }
+
+    function triggerRunnerJump() {
+      if (state.currentScene !== 5 || state.solvedStages[5]) return;
+      const p = state.puzzle;
+      if (p.grounded) {
+        p.heroVy = -112;
+        p.grounded = false;
+        spawnParticles(Math.floor(VW * 0.24), Math.floor(VH * 0.72), "#34d399", 8, 30);
+        playSFX("hit", "G5");
+      }
+    }
+
+    function attemptEclipseLock() {
+      if (state.currentScene !== 8 || state.solvedStages[8]) return;
+      const p = state.puzzle;
+      const moonAngle = p.angle + Math.PI;
+      const norm = Math.atan2(Math.sin(moonAngle), Math.cos(moonAngle));
+      if (Math.abs(norm - (-Math.PI / 2)) < 0.28) {
+        p.locked = true;
+        spawnParticles(VW * 0.5, VH * 0.44 - 32, "#fde047", 24, 65);
+        completeCurrentPuzzle();
+      } else {
+        triggerShake(0.18, 2.5);
+        playSFX("error");
+        p.speed = Math.min(4.2, (p.speed || 3.1) + 0.25);
+        showToast("Out of alignment! Orbital speed increased.");
+      }
+    }
+
+    function stepBridgeForward() {
+      if (state.currentScene !== 13 || state.solvedStages[13]) return;
+      const p = state.puzzle;
+      p.gap = Math.max(10, p.gap - 7);
+      spawnParticles(VW * 0.5, Math.floor(VH * 0.68) - 14, "#fde047", 8, 35);
+      playSFX("hit", "F#5");
+      updateProgressBadgeOnly(13);
+      if (p.gap <= 12) completeCurrentPuzzle();
+    }
+
+    function moveMazePlayer(dx, dy) {
+      if (state.currentScene !== 10 || state.solvedStages[10]) return;
+      const p = state.puzzle;
+      const nx = Math.max(18, Math.min(VW - 18, p.px + dx));
+      const ny = Math.max(22, Math.min(Math.floor(VH * 0.75), p.py + dy));
+
+      const hitWall = p.walls.some(w =>
+        nx + 4 > w.x && nx - 4 < w.x + w.w && ny > w.y && ny - 10 < w.y + w.h
+      );
+      if (hitWall) {
+        triggerShake(0.2, 3);
+        playSFX("error");
+        p.px = Math.floor(VW * 0.5) - 72;
+        p.py = Math.floor(VH * 0.73);
+        showToast("Struck a shadow wall! Returned to start.");
+        return;
+      }
+      p.px = nx;
+      p.py = ny;
+      spawnParticles(p.px, p.py - 4, "#fbbf24", 4, 20);
+      playSFX("hit");
+      if (Math.hypot(p.px - p.goalX, p.py - p.goalY) < 16) completeCurrentPuzzle();
+    }
+
+    // ============================================================================
+    // 4. CANVAS POINTER INTERACTION
+    // ============================================================================
+    canvas.addEventListener("mousemove", e => {
+      const rect = canvas.getBoundingClientRect();
+      state.pointerX = ((e.clientX - rect.left) / rect.width) * VW;
+      if (state.currentScene === 6 && !state.solvedStages[6] && state.puzzle) {
+        state.puzzle.paddleX = Math.max(24, Math.min(VW - 24, state.pointerX));
+      }
+    });
+
+    canvas.addEventListener("touchmove", e => {
+      if (e.touches[0]) {
+        const rect = canvas.getBoundingClientRect();
+        state.pointerX = ((e.touches[0].clientX - rect.left) / rect.width) * VW;
+        if (state.currentScene === 6 && !state.solvedStages[6] && state.puzzle) {
+          state.puzzle.paddleX = Math.max(24, Math.min(VW - 24, state.pointerX));
+        }
+      }
+    }, { passive: true });
+
+    canvas.addEventListener("mousedown", e => {
+      if (state.isFinale && !state.finaleWarping) {
+        const rect = canvas.getBoundingClientRect();
+        const vx = ((e.clientX - rect.left) / rect.width) * VW;
+        const vy = ((e.clientY - rect.top) / rect.height) * VH;
+        const starY = Math.floor(VH * 0.30);
+        if (Math.hypot(vx - VW * 0.5, vy - starY) < 36) {
+          state.finaleHolding = true;
+        }
+      }
+    });
+
+    canvas.addEventListener("touchstart", e => {
+      if (state.isFinale && !state.finaleWarping && e.touches[0]) {
+        const rect = canvas.getBoundingClientRect();
+        const vx = ((e.touches[0].clientX - rect.left) / rect.width) * VW;
+        const vy = ((e.touches[0].clientY - rect.top) / rect.height) * VH;
+        const starY = Math.floor(VH * 0.30);
+        if (Math.hypot(vx - VW * 0.5, vy - starY) < 42) {
+          state.finaleHolding = true;
+        }
+      }
+    }, { passive: true });
+
+    function handleCanvasPointer(clientX, clientY) {
+      if (state.isEditMode || state.isFinale || state.solvedStages[state.currentScene]) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const vx = ((clientX - rect.left) / rect.width) * VW;
+      const vy = ((clientY - rect.top) / rect.height) * VH;
+      const idx = state.currentScene;
+      const p = state.puzzle;
+      const cx = Math.floor(VW * 0.5);
+
+      if (idx === 0 && p.nodes) {
+        p.nodes.forEach(node => {
+          if (Math.hypot(vx - node.x, vy - node.y) < 16) {
+            if (node.id === p.sequence[p.step]) {
+              node.active = true;
+              p.step++;
+              spawnParticles(node.x, node.y, "#fde047", 12, 42);
+              playSFX("hit");
+              updateProgressBadgeOnly(0);
+              if (p.step >= p.sequence.length) completeCurrentPuzzle();
+            } else {
+              p.nodes.forEach(n => n.active = false);
+              p.step = 0;
+              triggerShake(0.15, 2);
+              playSFX("error");
+              updateProgressBadgeOnly(0);
+              showToast("Wrong root order! Watch the golden firefly.");
+            }
+          }
+        });
+      } else if (idx === 1 && p.rings) {
+        const cy = Math.floor(VH * 0.42);
+        const dist = Math.hypot(vx - cx, vy - cy);
+        if (dist < 21) rotateAstrolabeRing(0);
+        else if (dist < 31) rotateAstrolabeRing(1);
+        else if (dist < 44) rotateAstrolabeRing(2);
+      } else if (idx === 2 && p.grid) {
+        const baseX = cx - 22;
+        const baseY = Math.floor(VH * 0.44) - 20;
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const tx = baseX + c * 22;
+            const ty = baseY + r * 20;
+            if (Math.abs(vx - tx) < 10 && Math.abs(vy - ty) < 9) {
+              toggleRuneCell(r, c);
+              return;
+            }
+          }
+        }
+      } else if (idx === 3) {
+        dropMountainBlock();
+      } else if (idx === 5) {
+        triggerRunnerJump();
+      } else if (idx === 7 && p.beacons) {
+        const isStorm = Math.sin(p.stormPhase || 0) > 0.25;
+        p.beacons.forEach(b => {
+          if (!b.lit && Math.hypot(vx - b.x, vy - b.y) < 15) {
+            if (!isStorm) {
+              b.lit = true;
+              p.litCount++;
+              spawnParticles(b.x, b.y - 10, "#fde047", 14, 42);
+              playSFX("hit");
+              updateProgressBadgeOnly(7);
+              if (p.litCount >= 4) completeCurrentPuzzle();
+            } else {
+              p.beacons.forEach(x => x.lit = false);
+              p.litCount = 0;
+              triggerShake(0.22, 3);
+              playSFX("error");
+              updateProgressBadgeOnly(7);
+              showToast("Crimson blizzard extinguished the beacons! Wait for calm.");
+            }
+          }
+        });
+      } else if (idx === 8) {
+        attemptEclipseLock();
+      } else if (idx === 9 && p.sparks) {
+        p.ripples.push({ x: vx, y: vy, r: 2, life: 0.75 });
+        let foundAny = false;
+        p.sparks.forEach(sp => {
+          if (!sp.found) {
+            const d = Math.hypot(vx - sp.x, vy - sp.y);
+            if (d < 17) {
+              sp.found = true;
+              p.found++;
+              foundAny = true;
+              spawnParticles(sp.x, sp.y, "#fde047", 14, 42);
+              playSFX("hit");
+              updateProgressBadgeOnly(9);
+              if (p.found >= p.target) completeCurrentPuzzle();
+            } else if (d < 46) {
+              sp.revealTimer = 1.3;
+            }
+          }
+        });
+        if (!foundAny) playSFX("hit", "B3");
+      } else if (idx === 10) {
+        const dx = vx - p.px;
+        const dy = vy - p.py;
+        if (Math.abs(dx) > Math.abs(dy)) moveMazePlayer(dx > 0 ? 16 : -16, 0);
+        else moveMazePlayer(0, dy > 0 ? 12 : -12);
+      } else if (idx === 11 && p.sigils) {
+        const coreX = cx;
+        const coreY = Math.floor(VH * 0.65);
+        p.sigils.forEach(sg => {
+          if (!sg.bonded && Math.hypot(vx - sg.x, vy - sg.y) < 16) {
+            const distFromCore = Math.hypot(sg.x - coreX, sg.y - coreY);
+            if (Math.abs((p.pulseR || 0) - distFromCore) < 14) {
+              sg.bonded = true;
+              p.bondedCount++;
+              spawnParticles(sg.x, sg.y, sg.color, 14, 45);
+              playSFX("hit", "A5");
+              updateProgressBadgeOnly(11);
+              if (p.bondedCount >= 4) completeCurrentPuzzle();
+            } else {
+              triggerShake(0.15, 2);
+              playSFX("error");
+              showToast("Time your click as the golden ring crosses the sigil!");
+            }
+          }
+        });
+      } else if (idx === 13) {
+        stepBridgeForward();
+      } else if (idx === 14 && p.spots) {
+        p.spots.forEach(sp => {
+          if (Math.hypot(vx - sp.x, vy - sp.y) < 16) {
+            if (sp.id === p.sequence[p.step]) {
+              sp.done = true;
+              p.step++;
+              spawnParticles(sp.x, sp.y - 6, sp.color, 14, 45);
+              playSFX("hit");
+              updateProgressBadgeOnly(14);
+              if (p.step >= p.sequence.length) completeCurrentPuzzle();
+            } else {
+              p.spots.forEach(s => s.done = false);
+              p.step = 0;
+              triggerShake(0.15, 2);
+              playSFX("error");
+              updateProgressBadgeOnly(14);
+              showToast("Match the trunk's color rings from top to bottom!");
+            }
+          }
+        });
+      }
+    }
+
+    canvas.addEventListener("click", e => handleCanvasPointer(e.clientX, e.clientY));
+
+    // ============================================================================
+    // 5. HIGH-DETAIL PIXEL ART SPRITES & RENDER HELPERS
+    // ============================================================================
+    let VW = 280;
+    let VH = 160;
+    const STAR_FIELD = Array.from({ length: 56 }, (_, i) => ({
+      x: (i * 53) % 280,
+      y: (i * 29) % 115,
+      phase: i * 0.7
+    }));
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const aspect = Math.max(0.6, rect.width / Math.max(1, rect.height));
+      VH = 160;
+      VW = Math.max(180, Math.round(VH * aspect));
+      canvas.width = VW;
+      canvas.height = VH;
+      ctx.imageSmoothingEnabled = false;
+    }
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      if (!state.isFinale) initStagePuzzle(state.currentScene, false);
+    });
+
+    function pRect(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function pCircle(cx, cy, r, color) {
+      ctx.fillStyle = color;
+      const ir = Math.ceil(r);
+      const r2 = r * r;
+      for (let dy = -ir; dy <= ir; dy++) {
+        for (let dx = -ir; dx <= ir; dx++) {
+          if (dx * dx + dy * dy <= r2) {
+            ctx.fillRect(Math.round(cx + dx), Math.round(cy + dy), 1, 1);
+          }
+        }
+      }
+    }
+
+    function drawPixelSky(topCol, midCol, botCol) {
+      const h1 = Math.floor(VH * 0.45);
+      const h2 = Math.floor(VH * 0.35);
+      pRect(0, 0, VW, h1, topCol);
+      pRect(0, h1, VW, h2, midCol);
+      pRect(0, h1 + h2, VW, VH - h1 - h2, botCol);
+    }
+
+    function drawStars(t, colA, colB) {
+      STAR_FIELD.forEach((st, i) => {
+        const sx = (st.x % Math.max(1, VW - 4)) + 2;
+        const sy = st.y % Math.max(1, Math.floor(VH * 0.65));
+        if (Math.sin(t * 2.4 + st.phase) > -0.25) {
+          pRect(sx, sy, 1, 1, i % 3 === 0 ? colB : colA);
+        }
+      });
+    }
+
+    // Upgraded Detailed Pixel Sprite: Dan Heng • Permansor Terrae
+    function drawWarriorSprite(x, y, t, dir = 1, pose = "stand", glow = 0) {
+      const bob = pose === "meditate" ? Math.round(Math.sin(t * 3) * 1.2) : pose === "run" ? Math.round(Math.abs(Math.sin(t * 14)) * -1.5) : 0;
+      const py = Math.round(y + bob);
+      const px = Math.round(x);
+
+      // Ground Shadow
+      pRect(px - 5, y, 10, 1, "rgba(0,0,0,0.45)");
+
+      if (glow > 0) {
+        pCircle(px, py - 9, 8 + glow * 0.6, "rgba(251, 191, 36, 0.22)");
+      }
+
+      // Flowing Teal & Obsidian Cape/Scarf
+      const wave = Math.round(Math.sin(t * 6) * 1.5);
+      pRect(px - dir * 5, py - 11 + wave, 3, 7, "#0f766e");
+      pRect(px - dir * 6, py - 9 + wave, 2, 5, "#115e59");
+
+      // Boots & Legs (animated if running)
+      if (pose === "meditate") {
+        pRect(px - 5, py - 3, 10, 2, "#0f172a");
+        pRect(px - 4, py - 4, 8, 1, "#1e293b");
+      } else if (pose === "run") {
+        const stride = Math.round(Math.sin(t * 16) * 2);
+        pRect(px - 2 + stride, py - 4, 2, 4, "#090d16");
+        pRect(px + 1 - stride, py - 4, 2, 4, "#0f172a");
+      } else {
+        pRect(px - 2, py - 4, 2, 4, "#090d16");
+        pRect(px + 1, py - 4, 2, 4, "#090d16");
+      }
+
+      // Coat & Armor Torso (Black, Teal, Gold Trim)
+      pRect(px - 4, py - 12, 8, 8, "#0f172a");
+      pRect(px - 3, py - 11, 6, 6, "#0d9488");
+      pRect(px - 1, py - 11, 2, 6, "#1e293b");
+      pRect(px - 3, py - 12, 6, 1, "#fbbf24"); // Gold collar trim
+      pRect(px - 3, py - 7, 6, 1, "#f59e0b");  // Gold belt
+
+      // Head, Face & Layered Dark Hair + Dragon Horns
+      pRect(px - 3, py - 17, 6, 5, "#fde68a");
+      pRect(px + (dir > 0 ? 1 : -2), py - 15, 1, 1, "#0f766e"); // Eye
+      pRect(px - 4, py - 19, 8, 3, "#090d16"); // Hair crown
+      pRect(px - 4, py - 17, 2, 4, "#090d16"); // Side bangs
+      pRect(px + 2, py - 17, 2, 3, "#090d16");
+      // Subtle Vidyadhara / Permansor Terrae golden-jade horn tips
+      pRect(px - 4, py - 20, 1, 2, "#34d399");
+      pRect(px + 3, py - 20, 1, 2, "#34d399");
+
+      // Arms & Cloud-Piercer / Coreflame Spear
+      if (pose === "reach") {
+        pRect(px + 4, py - 10, 5, 1, "#fde68a");
+      } else {
+        const spearX = px + dir * 5;
+        const spearLift = pose === "awaken" ? -3 : 0;
+        pRect(spearX, py - 21 + spearLift, 1, 20, "#cbd5e1");
+        pRect(spearX - 1, py - 23 + spearLift, 3, 3, pose === "awaken" ? "#fde047" : "#34d399");
+        pRect(spearX, py - 24 + spearLift, 1, 1, "#ffffff");
+      }
+    }
+
+    // Upgraded Detailed Pixel Sprite: Trailblazer (Stelle)
+    function drawTrailblazerSprite(x, y, t, reachLeft = false) {
+      const px = Math.round(x);
+      const py = Math.round(y);
+      pRect(px - 5, y, 10, 1, "rgba(0,0,0,0.45)");
+      // Boots
+      pRect(px - 2, py - 4, 2, 4, "#090d16");
+      pRect(px + 1, py - 4, 2, 4, "#090d16");
+      // Coat & Gold Trim
+      pRect(px - 4, py - 12, 8, 8, "#1e293b");
+      pRect(px - 2, py - 11, 4, 6, "#f8fafc");
+      pRect(px - 4, py - 12, 8, 1, "#f59e0b");
+      pRect(px - 3, py - 7, 6, 1, "#fbbf24");
+      // Silver-ash hair & face
+      pRect(px - 3, py - 17, 6, 5, "#fde68a");
+      pRect(px - 2, py - 15, 1, 1, "#fbbf24");
+      pRect(px - 4, py - 19, 8, 3, "#94a3b8");
+      pRect(px - 4, py - 17, 2, 6, "#64748b");
+      pRect(px + 2, py - 17, 2, 5, "#64748b");
+      if (reachLeft) {
+        pRect(px - 8, py - 10, 5, 1, "#fde68a");
+      }
+    }
+
+    // ============================================================================
+    // 6. 15 SCENE RENDERERS + FINALE STAR SCENE
+    // ============================================================================
+    function renderScene1(t) {
+      drawPixelSky("#04070e", "#08121e", "#0d1f2d");
+      drawStars(t, "#fde047", "#34d399");
+
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.64);
+      const solved = state.solvedStages[0];
+      const csWave = solved ? Math.min(1, state.sceneTime / 2.2) : 0;
+
+      pCircle(cx, groundY - 26, (solved ? 36 + csWave * 48 : 34) + Math.sin(t * 2) * 3, "rgba(16, 185, 129, 0.18)");
+      if (solved) pCircle(cx, groundY - 26, 20 + csWave * 38, "rgba(251, 191, 36, 0.30)");
+
+      const trunkW = Math.floor(VW * 0.14);
+      pRect(cx - trunkW / 2, groundY - 56, trunkW, 56, "#1c1917");
+      if (solved) {
+        const beamH = Math.floor(56 * csWave);
+        pRect(cx - 2, groundY - beamH, 4, beamH, "#fde047");
+      }
+
+      const canopyY = groundY - 60;
+      pCircle(cx, canopyY, 38, "#064e3b");
+      pCircle(cx - 24, canopyY + 6, 24, "#065f46");
+      pCircle(cx + 24, canopyY + 6, 24, "#065f46");
+      pCircle(cx, canopyY - 8, 28, solved ? "#10b981" : "#047857");
+
+      pRect(0, groundY, VW, VH - groundY, "#090b10");
+      pRect(0, groundY, VW, 2, "#292524");
+
+      [-68, -24, 0, 26, 70].forEach((ro, idx) => {
+        for (let step = 0; step < 32; step++) {
+          const ry = groundY + step * 1.5;
+          const rx = cx + ro * (1 + step * 0.015) + Math.sin(step * 0.35 + idx) * 3;
+          pRect(rx, ry, 3, 2, "#292524");
+          if (solved) {
+            const pulsePos = (t * 24 + idx * 6) % 32;
+            if (Math.abs(step - pulsePos) < 4) pRect(rx, ry, 2, 2, "#fde047");
+          }
+        }
+      });
+
+      if (state.currentScene === 0 && !solved && state.puzzle.nodes) {
+        const cycle = (t * 1.3) % 5.5;
+        const activeHintStep = Math.floor(cycle);
+        const hintNodeId = activeHintStep < 4 ? state.puzzle.sequence[activeHintStep] : -1;
+
+        state.puzzle.nodes.forEach(node => {
+          const isDemoing = node.id === hintNodeId && (cycle % 1) < 0.65;
+          if (node.active) {
+            pCircle(node.x, node.y, 6, "rgba(253, 224, 71, 0.35)");
+            pCircle(node.x, node.y, 3.5, "#fde047");
+          } else if (isDemoing) {
+            pCircle(node.x, node.y, 5, "rgba(251, 191, 36, 0.45)");
+            pCircle(node.x, node.y, 2.5, "#fef08a");
+          } else {
+            pCircle(node.x, node.y, 3, "#1e293b");
+            pRect(node.x, node.y, 1, 1, "#2dd4bf");
+          }
+        });
+      }
+
+      const heroX = solved ? cx - 22 + Math.min(22, state.sceneTime * 10) : cx - 22;
+      drawWarriorSprite(heroX, groundY - 1, t, 1, solved ? "awaken" : "stand", solved ? 6 : 0);
+    }
+
+    function renderScene2(t) {
+      drawPixelSky("#050816", "#0f172a", "#1e1b4b");
+      drawStars(t, "#fde047", "#38bdf8");
+
+      const cx = Math.floor(VW * 0.5);
+      const cy = Math.floor(VH * 0.42);
+      const groundY = Math.floor(VH * 0.74);
+      const solved = state.solvedStages[1];
+      const csBeam = solved ? Math.min(1, state.sceneTime / 1.8) : 0;
+
+      const starY = cy - 44;
+      pCircle(cx, starY, solved ? 6 + Math.sin(t * 6) * 1.5 : 3.5, "#fde047");
+      pRect(cx, starY - 6, 1, 13, "rgba(253, 224, 71, 0.6)");
+      pRect(cx - 6, starY, 13, 1, "rgba(253, 224, 71, 0.6)");
+
+      if (solved) {
+        pRect(cx - 2, starY, 4, Math.floor((groundY - starY) * csBeam), "rgba(253, 224, 71, 0.38)");
+      }
+
+      const rings = state.currentScene === 1 && state.puzzle.rings ? state.puzzle.rings : [
+        { r: 16, angleIdx: 0, target: 0 }, { r: 26, angleIdx: 0, target: 0 }, { r: 36, angleIdx: 0, target: 0 }
+      ];
+
+      rings.forEach(ring => {
+        const isAligned = solved || ring.angleIdx === ring.target;
+        const ringCol = isAligned ? "#34d399" : "#475569";
+        for (let a = 0; a < Math.PI * 2; a += 0.13) {
+          pRect(cx + Math.cos(a) * ring.r, cy + Math.sin(a) * ring.r, 1, 1, ringCol);
+        }
+        const ang = -Math.PI / 2 + ring.angleIdx * (Math.PI / 2);
+        const gx = Math.round(cx + Math.cos(ang) * ring.r);
+        const gy = Math.round(cy + Math.sin(ang) * ring.r);
+        pCircle(gx, gy, 3, isAligned ? "#fde047" : "#38bdf8");
+      });
+
+      pRect(0, groundY, VW, VH - groundY, "#090d16");
+      pRect(0, groundY, VW, 2, "#334155");
+      drawWarriorSprite(cx, groundY - 1, t, 1, solved ? "awaken" : "stand", solved ? 7 : 1);
+    }
+
+    function renderScene3(t) {
+      pRect(0, 0, VW, VH, "#07090f");
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.78);
+      const solved = state.solvedStages[2];
+      const csDrop = solved ? Math.min(1, state.sceneTime / 2.0) : 0;
+
+      pRect(0, 0, VW, 18, "#1c1917");
+      for (let x = 10; x < VW; x += 26) pRect(x, 18, 4, 8 + (x % 5), "#1c1917");
+
+      // Subterranean root veins
+      for (let rx = 20; rx < VW; rx += 35) {
+        for (let y = 18; y < groundY; y += 4) {
+          if (Math.sin(y * 0.2 + rx) > 0.3) {
+            pRect(rx + Math.sin(y * 0.15) * 3, y, 2, 3, solved ? "#fde047" : "#065f46");
+          }
+        }
+      }
+
+      // 3x3 Lights-Out Rune Grid
+      if (state.currentScene === 2 && state.puzzle.grid) {
+        const baseX = cx - 22;
+        const baseY = Math.floor(VH * 0.44) - 20;
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const lit = solved || state.puzzle.grid[r][c];
+            const tx = baseX + c * 22;
+            const ty = baseY + r * 20;
+            pRect(tx - 8, ty - 7, 16, 14, lit ? "#065f46" : "#1e293b");
+            pRect(tx - 8, ty - 7, 16, 1, lit ? "#fde047" : "#475569");
+            pCircle(tx, ty, 3, lit ? "#fde047" : "#334155");
+          }
+        }
+      }
+
+      pRect(0, groundY, VW, VH - groundY, "#090b10");
+      const hy = solved ? groundY - 1 - Math.sin(csDrop * Math.PI) * 14 : groundY - 1;
+      drawWarriorSprite(cx - 56, hy, t, 1, solved ? "awaken" : "stand", solved ? 6 : 0);
+    }
+
+    function renderScene4(t, dt) {
+      drawPixelSky("#0b1021", "#1e293b", "#334155");
+      drawStars(t, "#fef08a", "#94a3b8");
+
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.76);
+      const solved = state.solvedStages[3];
+      const p = state.puzzle;
+
+      if (state.currentScene === 3 && !solved) {
+        p.cursorX += p.dir * (p.speed || 78) * dt;
+        if (p.cursorX > cx + 56) { p.cursorX = cx + 56; p.dir = -1; }
+        if (p.cursorX < cx - 56) { p.cursorX = cx - 56; p.dir = 1; }
+      }
+
+      for (let row = 0; row < 48; row++) {
+        const w = Math.floor((row / 48) * 68);
+        pRect(cx - w, groundY - 48 + row, w * 2, 1, "#1e293b");
+      }
+
+      if (!solved) pRect(cx - 1, 22, 2, groundY - 70, "rgba(251, 191, 36, 0.25)");
+
+      const count = solved ? 4 : (p.blocks ? p.blocks.length : 0);
+      for (let i = 0; i < count; i++) {
+        const bx = solved ? cx : p.blocks[i];
+        const by = groundY - 54 - i * 8;
+        pRect(bx - (18 - i * 2), by, (18 - i * 2) * 2, 7, solved ? "#f59e0b" : "#94a3b8");
+        pRect(bx - (16 - i * 2), by + 1, (16 - i * 2) * 2, 2, "#fde047");
+      }
+
+      if (state.currentScene === 3 && !solved) {
+        const activeW = 18 - count * 2;
+        pRect(p.cursorX - activeW, 24, activeW * 2, 7, "#fde047");
+      }
+
+      if (solved) pCircle(cx, groundY - 82, 14 + Math.min(24, state.sceneTime * 12), "rgba(253, 224, 71, 0.28)");
+
+      pRect(0, groundY, VW, VH - groundY, "#090d16");
+      drawWarriorSprite(cx - 52, groundY - 1, t, 1, solved ? "awaken" : "stand", solved ? 6 : 0);
+    }
+
+    function renderScene5(t) {
+      drawPixelSky("#0c1124", "#1b264f", "#3b2f4a");
+      drawStars(t, "#fef3c7", "#fcd34d");
+
+      const groundY = Math.floor(VH * 0.72);
+      const cx = Math.floor(VW * 0.5);
+      const solved = state.solvedStages[4];
+      const p = state.puzzle;
+      const diff = solved ? 0 : ((p.targetWeight || 7) - (p.currentWeight || 0));
+      const tilt = Math.max(-0.35, Math.min(0.35, diff * 0.05));
+
+      // Scale Fulcrum Pillar
+      pRect(cx - 4, groundY - 34, 8, 34, "#475569");
+      pRect(cx - 10, groundY - 4, 20, 4, "#64748b");
+
+      // Tilting Beam
+      const leftX = cx - 42, leftY = groundY - 34 - Math.sin(tilt) * 26;
+      const rightX = cx + 42, rightY = groundY - 34 + Math.sin(tilt) * 26;
+      for (let i = 0; i <= 20; i++) {
+        const f = i / 20;
+        pRect(leftX + (rightX - leftX) * f, leftY + (rightY - leftY) * f, 3, 2, solved ? "#fde047" : "#cbd5e1");
+      }
+
+      // Left City Pan (Target = 7)
+      pRect(leftX - 16, leftY - 12, 32, 10, "#94a3b8");
+      pRect(leftX - 12, leftY - 18, 24, 6, solved ? "#f59e0b" : "#64748b");
+      // 7 dots on city
+      for (let d = 0; d < 7; d++) pRect(leftX - 10 + d * 3, leftY - 8, 2, 2, "#fde047");
+
+      // Right Counterweight Pan
+      pRect(rightX - 16, rightY - 4, 32, 4, "#34d399");
+      const cw = Math.max(0, p.currentWeight || 0);
+      for (let d = 0; d < Math.min(10, cw); d++) {
+        pRect(rightX - 13 + d * 3, rightY - 10, 2, 4, "#fde047");
+      }
+
+      if (solved) pRect(cx - 6, 0, 12, groundY - 34, "rgba(253, 224, 71, 0.25)");
+
+      pRect(0, groundY, VW, VH - groundY, "#0f172a");
+      drawWarriorSprite(cx - 72 + (solved ? Math.min(72, state.sceneTime * 32) : 0), groundY - 1, t, 1, solved ? "awaken" : "stand", solved ? 6 : 0);
+    }
+
+    function renderScene6(t, dt) {
+      drawPixelSky("#090d1e", "#1e1b4b", "#4c1d95");
+      drawStars(t, "#fde047", "#f472b6");
+
+      const groundY = Math.floor(VH * 0.72);
+      const solved = state.solvedStages[5];
+      const p = state.puzzle;
+      const heroX = Math.floor(VW * 0.24);
+
+      if (state.currentScene === 5 && !solved) {
+        // Runner physics
+        if (!p.grounded) {
+          p.heroVy += 320 * dt;
+          p.heroY += p.heroVy * dt;
+          if (p.heroY >= 0) {
+            p.heroY = 0;
+            p.heroVy = 0;
+            p.grounded = true;
+          }
+        }
+        // Approaching Chasm
+        p.chasmX -= p.scrollSpeed * dt;
+        if (Math.abs(p.chasmX - heroX) < 7 && p.heroY > -8) {
+          // Fell in chasm!
+          p.cleared = Math.max(0, p.cleared - 1);
+          p.chasmX = VW + 30;
+          triggerShake(0.22, 3.5);
+          playSFX("error");
+          updateProgressBadgeOnly(5);
+          showToast("Fell into the chasm! Time your jump.");
+        } else if (p.chasmX < heroX - 14 && p.chasmX > heroX - 24) {
+          p.cleared++;
+          p.chasmX = VW + 25 + Math.random() * 25;
+          p.scrollSpeed = Math.min(105, p.scrollSpeed + 7);
+          playSFX("hit", "A5");
+          updateProgressBadgeOnly(5);
+          if (p.cleared >= p.target) completeCurrentPuzzle();
+        }
+      }
+
+      // Ground with scrolling chasm gap
+      pRect(0, groundY, VW, VH - groundY, "#1e293b");
+      pRect(0, groundY, VW, 2, "#64748b");
+      if (!solved) {
+        pRect(p.chasmX - 8, groundY, 16, VH - groundY, "#04060c");
+        pRect(p.chasmX - 9, groundY, 2, 4, "#fb7185");
+        pRect(p.chasmX + 7, groundY, 2, 4, "#fb7185");
+      }
+
+      const drawX = solved ? heroX + Math.min(VW * 0.5, state.sceneTime * 45) : heroX;
+      drawWarriorSprite(drawX, groundY - 1 + (solved ? 0 : (p.heroY || 0)), t, 1, "run", solved ? 6 : 0);
+    }
+
+    function renderScene7(t, dt) {
+      drawPixelSky("#040b16", "#0b1d33", "#13314d");
+
+      const horizonY = Math.floor(VH * 0.72);
+      const solved = state.solvedStages[6];
+      const p = state.puzzle;
+      const freezeWave = solved ? Math.min(1, state.sceneTime / 1.8) : 0;
+
+      pRect(0, horizonY, VW, VH - horizonY, "#0c4a6e");
+      if (solved) pRect(0, horizonY, Math.floor(VW * freezeWave), VH - horizonY, "#bae6fd");
+      pRect(0, horizonY, VW, 3, solved ? "#ffffff" : "#38bdf8");
+
+      const paddleX = solved ? Math.floor(34 + freezeWave * (VW * 0.6)) : (p.paddleX || VW * 0.5);
+
+      if (state.currentScene === 6 && !solved) {
+        p.crystals.forEach(cr => {
+          cr.y += cr.vy * dt;
+          if (Math.abs(cr.y - (horizonY - 10)) < 9 && Math.abs(cr.x - paddleX) < 15) {
+            p.caught++;
+            spawnParticles(cr.x, cr.y, "#7dd3fc", 12, 45);
+            cr.y = -15 - Math.random() * 25;
+            cr.x = 24 + Math.random() * (VW - 48);
+            playSFX("hit");
+            updateProgressBadgeOnly(6);
+            if (p.caught >= p.target) completeCurrentPuzzle();
+          } else if (cr.y > horizonY) {
+            cr.y = -12;
+            cr.x = 24 + Math.random() * (VW - 48);
+          }
+          pCircle(cr.x, cr.y, 4, "rgba(56, 189, 248, 0.35)");
+          pRect(cr.x - 2, cr.y - 3, 4, 6, "#e0f2fe");
+        });
+
+        p.hazards.forEach(hz => {
+          hz.y += hz.vy * dt;
+          if (Math.abs(hz.y - (horizonY - 10)) < 9 && Math.abs(hz.x - paddleX) < 13) {
+            p.caught = Math.max(0, p.caught - 1);
+            spawnParticles(hz.x, hz.y, "#fb7185", 12, 45);
+            hz.y = -20;
+            hz.x = 24 + Math.random() * (VW - 48);
+            triggerShake(0.2, 3);
+            playSFX("error");
+            updateProgressBadgeOnly(6);
+          } else if (hz.y > horizonY) {
+            hz.y = -18;
+            hz.x = 24 + Math.random() * (VW - 48);
+          }
+          pCircle(hz.x, hz.y, 4, "rgba(244, 63, 94, 0.3)");
+          pRect(hz.x - 2, hz.y - 2, 4, 4, "#fb7185");
+        });
+      }
+
+      // Catcher aura bar over Dan Heng
+      if (!solved) pRect(paddleX - 12, horizonY - 18, 24, 2, "#38bdf8");
+      drawWarriorSprite(paddleX, horizonY - 1, t, 1, solved ? "awaken" : "stand", solved ? 7 : 1);
+    }
+
+    function renderScene8(t, dt) {
+      drawPixelSky("#071324", "#0f2942", "#1e4d6b");
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.70);
+      const solved = state.solvedStages[7];
+      const p = state.puzzle;
+
+      if (state.currentScene === 7 && !solved) p.stormPhase = (p.stormPhase || 0) + dt * 2.1;
+      const isStorm = !solved && Math.sin(p.stormPhase || 0) > 0.25;
+
+      if (solved) {
+        for (let x = 0; x < VW; x += 3) {
+          pRect(x, 26 + Math.sin(x * 0.05 + t * 2) * 8, 3, 6, "rgba(52, 211, 153, 0.38)");
+        }
+      }
+
+      for (let i = 0; i < (isStorm ? 26 : 8); i++) {
+        const wx = ((t * (isStorm ? 140 : 40) + i * 31) % VW);
+        const wy = (i * 19) % groundY;
+        pRect(VW - wx, wy, isStorm ? 8 : 2, 1, isStorm ? "#fda4af" : "#e0f2fe");
+      }
+
+      if (!solved) {
+        pCircle(cx, 34, 6, isStorm ? "rgba(244, 63, 94, 0.35)" : "rgba(52, 211, 153, 0.35)");
+        pCircle(cx, 34, 3, isStorm ? "#fb7185" : "#fde047");
+      }
+
+      pRect(0, groundY, VW, VH - groundY, "#cbd5e1");
+      pRect(0, groundY, VW, 3, "#f8fafc");
+
+      if (state.currentScene === 7 && p.beacons) {
+        p.beacons.forEach(b => {
+          const isLit = b.lit || solved;
+          pRect(b.x - 2, b.y - 8, 4, 10, "#475569");
+          pCircle(b.x, b.y - 10, isLit ? 6 : 3, isLit ? "#fde047" : "#334155");
+          if (isLit) pCircle(b.x, b.y - 10, 10, "rgba(253, 224, 71, 0.25)");
+        });
+      }
+
+      drawWarriorSprite(cx - 80 + (solved ? Math.min(80, state.sceneTime * 35) : 0), groundY - 1, t, 1, solved ? "awaken" : "stand", solved ? 5 : 0);
+    }
+
+    function renderScene9(t, dt) {
+      const p = state.puzzle;
+      if (state.currentScene === 8 && !state.solvedStages[8] && !p.locked) {
+        p.angle = (p.angle || 0) + dt * (p.speed || 3.1);
+      }
+      const solved = state.solvedStages[8];
+      const angle = solved ? -Math.PI * 1.5 : (state.currentScene === 8 ? (p.angle || 0) : t);
+      const cx = Math.floor(VW * 0.5);
+      const cy = Math.floor(VH * 0.44);
+      const orbitR = 32;
+
+      drawPixelSky("#050814", "#111827", "#1e1b4b");
+      drawStars(t, "#fef08a", "#5eead4");
+
+      for (let a = 0; a < Math.PI * 2; a += 0.15) {
+        pRect(cx + Math.cos(a) * orbitR, cy + Math.sin(a) * orbitR, 1, 1, "rgba(251, 191, 36, 0.28)");
+      }
+
+      const targetY = cy - orbitR;
+      pCircle(cx, targetY, solved ? 12 + Math.sin(t * 5) * 2 : 7, solved ? "rgba(253, 224, 71, 0.45)" : "rgba(251, 191, 36, 0.25)");
+      pRect(cx - 5, targetY - 5, 10, 1, "#fde047");
+      pRect(cx - 5, targetY + 5, 10, 1, "#fde047");
+
+      if (solved) pRect(cx - 3, targetY, 6, Math.min(VH * 0.65, state.sceneTime * 90), "rgba(94, 234, 212, 0.3)");
+
+      pCircle(Math.round(cx + Math.cos(angle) * orbitR), Math.round(cy + Math.sin(angle) * orbitR), 5, "#fde047");
+      const moonX = Math.round(cx + Math.cos(angle + Math.PI) * orbitR);
+      const moonY = Math.round(cy + Math.sin(angle + Math.PI) * orbitR);
+      pCircle(moonX, moonY, 4, "#5eead4");
+      pCircle(moonX + 1, moonY - 1, 2, "#050814");
+
+      const floorY = Math.floor(VH * 0.76);
+      pRect(0, floorY, VW, VH - floorY, "#090d16");
+      drawWarriorSprite(cx, floorY - 1, t, 1, solved ? "meditate" : "stand", solved ? 5 : 0);
+    }
+
+    function renderScene10(t, dt) {
+      pRect(0, 0, VW, VH, "#020307");
+      const cx = Math.floor(VW * 0.5);
+      const cy = Math.floor(VH * 0.54);
+      const solved = state.solvedStages[9];
+      const p = state.puzzle;
+
+      if (solved) {
+        drawStars(t, "#fde047", "#38bdf8");
+        pCircle(cx, cy, 18 + Math.min(45, state.sceneTime * 22), "rgba(253, 224, 71, 0.14)");
+      }
+
+      if (state.currentScene === 9 && p.ripples) {
+        p.ripples.forEach(rp => {
+          rp.r += dt * 48;
+          rp.life -= dt;
+          if (rp.life > 0) {
+            for (let a = 0; a < Math.PI * 2; a += 0.32) {
+              pRect(rp.x + Math.cos(a) * rp.r, rp.y + Math.sin(a) * rp.r, 1, 1, "rgba(56, 189, 248, 0.65)");
+            }
+          }
+        });
+        p.ripples = p.ripples.filter(rp => rp.life > 0);
+      }
+
+      if (state.currentScene === 9 && p.sparks) {
+        p.sparks.forEach((sp, i) => {
+          if (sp.revealTimer > 0) sp.revealTimer = Math.max(0, sp.revealTimer - dt);
+          if (sp.found || solved) {
+            const ang = solved ? t * 2 + i * 1.25 : 0;
+            const sx = solved ? cx + Math.cos(ang) * 34 : sp.x;
+            const sy = solved ? cy - 10 + Math.sin(ang) * 20 : sp.y;
+            pCircle(sx, sy, 6, "rgba(253, 224, 71, 0.35)");
+            pCircle(sx, sy, 2.5, "#fde047");
+          } else {
+            const blink = Math.sin(t * 2.5 + sp.phase);
+            if (blink > 0.05 || sp.revealTimer > 0) {
+              pCircle(sp.x, sp.y, sp.revealTimer > 0 ? 6 : 4, "rgba(56, 189, 248, 0.25)");
+              pRect(sp.x, sp.y, 2, 2, sp.revealTimer > 0 ? "#fde047" : "#38bdf8");
+            }
+          }
+        });
+      }
+
+      const floorY = Math.floor(VH * 0.78);
+      pRect(0, floorY, VW, VH - floorY, "#05070d");
+      drawWarriorSprite(cx, floorY - 1, t, 1, solved ? "awaken" : "meditate", solved ? 6 : 1);
+    }
+
+    function renderScene11(t) {
+      pRect(0, 0, VW, VH, "#04060b");
+      const floorY = Math.floor(VH * 0.78);
+      const cx = Math.floor(VW * 0.5);
+      const p = state.puzzle;
+      const solved = state.solvedStages[10];
+
+      const px = state.currentScene === 10 ? (p.px || cx - 72) : cx;
+      const py = state.currentScene === 10 ? (p.py || floorY - 2) : floorY - 2;
+      const gx = p.goalX || cx + 56;
+      const gy = p.goalY || Math.floor(VH * 0.28);
+
+      if (!solved) {
+        pRect(cx + 35, Math.floor(VH * 0.58) + 2, 3, 2, "rgba(45, 212, 191, 0.35)");
+        pRect(cx - 50, Math.floor(VH * 0.44) + 2, 3, 2, "rgba(45, 212, 191, 0.35)");
+        pRect(cx + 42, Math.floor(VH * 0.32) + 2, 3, 2, "rgba(45, 212, 191, 0.35)");
+      }
+
+      if (state.currentScene === 10 && p.walls) {
+        p.walls.forEach(w => {
+          if (solved || Math.abs(py - w.y) < 34) {
+            pRect(w.x, w.y, w.w, w.h, solved ? "#475569" : "#1e293b");
+            pRect(w.x, w.y, w.w, 1, "#64748b");
+          }
+        });
+      }
+
+      pCircle(px, py - 6, solved ? 90 : 28, "rgba(251, 191, 36, 0.14)");
+      pCircle(gx, gy, (solved ? 32 : 16) + Math.sin(t * 4) * 2, "rgba(251, 191, 36, 0.28)");
+      pRect(gx - 12, gy - 4, 4, 6, "#f472b6");
+      pRect(gx - 2, gy - 6, 5, 8, "#fbbf24");
+      pRect(gx + 9, gy - 4, 4, 6, "#34d399");
+
+      if (solved) {
+        for (let i = 0; i <= 16; i++) {
+          const f = i / 16;
+          pRect(gx + (px - gx) * f, gy + (py - 8 - gy) * f, 2, 2, "#fde047");
+        }
+      }
+
+      pRect(0, floorY, VW, VH - floorY, "#0b0f19");
+      drawWarriorSprite(px, py, t, 1, solved ? "awaken" : "stand", 0);
+    }
+
+    function renderScene12(t, dt) {
+      drawPixelSky("#070b19", "#131c36", "#1e1b4b");
+      drawStars(t, "#fde047", "#f472b6");
+
+      const cx = Math.floor(VW * 0.5);
+      const coreY = Math.floor(VH * 0.65);
+      const solved = state.solvedStages[11];
+      const p = state.puzzle;
+
+      if (state.currentScene === 11 && !solved) {
+        p.pulseR = (p.pulseR || 6) + dt * 36;
+        if (p.pulseR > (p.maxR || 68)) p.pulseR = 6;
+      }
+
+      if (!solved) {
+        for (let a = 0; a < Math.PI * 2; a += 0.18) {
+          pRect(cx + Math.cos(a) * p.pulseR, coreY + Math.sin(a) * p.pulseR, 1, 1, "rgba(253, 224, 71, 0.7)");
+        }
+      }
+
+      if (state.currentScene === 11 && p.sigils) {
+        p.sigils.forEach(sg => {
+          const active = sg.bonded || solved;
+          if (active) {
+            for (let i = 0; i <= 14; i++) {
+              const f = i / 14;
+              pRect(cx + (sg.x - cx) * f, coreY - 8 + (sg.y - (coreY - 8)) * f, 1, 1, "#fde047");
+            }
+          }
+          pCircle(sg.x, sg.y, active ? 7 : 5, active ? "rgba(253, 224, 71, 0.35)" : "rgba(255,255,255,0.12)");
+          pCircle(sg.x, sg.y, 3, sg.color);
+        });
+      }
+
+      const floorY = Math.floor(VH * 0.75);
+      pRect(0, floorY, VW, VH - floorY, "#090d16");
+      drawWarriorSprite(cx, floorY - 1, t, 1, solved ? "awaken" : "stand", solved ? 7 : 1);
+    }
+
+    function renderScene13(t, dt) {
+      const solved = state.solvedStages[12];
+      const p = state.puzzle;
+
+      if (state.currentScene === 12 && !solved) {
+        if (p.isHolding) p.charge = Math.min(1.05, (p.charge || 0) + dt * 0.48);
+        else p.charge = Math.max(0, (p.charge || 0) - dt * 0.35);
+
+        if (p.charge >= 1.02) {
+          p.charge = 0.1; p.holdTime = 0; p.isHolding = false;
+          triggerShake(0.25, 4); playSFX("error");
+          showToast("Overcharged! Keep resonance inside the golden zone.");
+        } else if (p.charge >= p.zoneMin && p.charge <= p.zoneMax) {
+          p.holdTime = (p.holdTime || 0) + dt;
+          if (p.holdTime >= p.targetHold) completeCurrentPuzzle();
+        } else {
+          p.holdTime = Math.max(0, (p.holdTime || 0) - dt * 0.5);
+        }
+        updateProgressBadgeOnly(12);
+      }
+
+      const charge = solved ? 1 : (p.charge || 0);
+      const eruptT = solved ? Math.min(1, state.sceneTime / 2.2) : charge * 0.25;
+
+      let shakeX = 0;
+      if ((p.isHolding && charge > 0.55) || (solved && state.sceneTime < 2.4)) {
+        shakeX = Math.round((Math.random() - 0.5) * 5);
+      }
+
+      ctx.save();
+      ctx.translate(shakeX, 0);
+
+      if (solved && eruptT > 0.35) {
+        drawPixelSky("#050814", "#0e1a2f", "#1b2845");
+        drawStars(t, "#fef08a", "#5eead4");
+      } else {
+        pRect(0, 0, VW, VH, "#05070d");
+      }
+
+      const groundY = Math.floor(VH * 0.72);
+      const warriorX = Math.floor(VW * 0.26);
+      const dragonBaseX = Math.floor(VW * 0.65);
+
+      if (state.currentScene === 12 && !solved) {
+        const barW = dragonBaseX - warriorX;
+        pRect(warriorX, groundY + 4, barW, 3, "#1e293b");
+        pRect(warriorX + Math.floor(barW * p.zoneMin), groundY + 3, Math.floor(barW * (p.zoneMax - p.zoneMin)), 5, "rgba(251, 191, 36, 0.55)");
+        pRect(warriorX, groundY + 4, Math.floor(barW * Math.min(1, charge)), 3, "#34d399");
+      } else {
+        pRect(warriorX, groundY + 4, dragonBaseX - warriorX, 2, "#fde047");
+      }
+
+      if (!solved || eruptT < 0.75) {
+        const drop = solved ? Math.floor(eruptT * VH) : 0;
+        for (let i = 0; i < 5; i++) pRect(40 + i * 55, 22 + drop, 24, groundY - 26, "#1e293b");
+      }
+
+      pRect(0, groundY, VW, VH - groundY, "#090b12");
+      pRect(0, groundY, VW, 2, "#44403c");
+
+      if (eruptT > 0.05) {
+        const maxH = VH * 0.58;
+        const currentH = maxH * eruptT;
+        for (let i = 0; i < 26; i++) {
+          const frac = i / 26;
+          const segY = groundY - Math.floor(frac * currentH);
+          const segX = Math.round(dragonBaseX + Math.sin(frac * Math.PI * 2.5 - t * 3.5) * 16);
+          pCircle(segX, segY, Math.max(4, Math.round(13 * (1 - frac * 0.4))) * 0.55, "#1c1917");
+          pRect(segX - 3, segY - 1, 6, 2, "#f59e0b");
+        }
+        const headY = groundY - Math.floor(currentH);
+        const headX = Math.round(dragonBaseX + Math.sin(Math.PI * 2.5 - t * 3.5) * 12);
+        pRect(headX - 8, headY - 5, 12, 8, "#292524");
+        pRect(headX + 2, headY - 11, 2, 7, "#fbbf24");
+        pRect(headX - 5, headY - 3, 2, 2, "#5eead4");
+      }
+
+      drawWarriorSprite(warriorX, groundY - 1, t, 1, charge > 0.1 ? "awaken" : "meditate", solved ? 6 : 0);
+      ctx.restore();
+    }
+
+    function renderScene14(t, dt) {
+      drawPixelSky("#050814", "#0e172a", "#1e1b4b");
+      drawStars(t, "#fef08a", "#a7f3d0");
+
+      const cx = Math.floor(VW * 0.5);
+      const bridgeY = Math.floor(VH * 0.68);
+      const solved = state.solvedStages[13];
+      const p = state.puzzle;
+
+      if (state.currentScene === 13 && !solved && p.gap < 54) {
+        p.gap = Math.min(54, p.gap + dt * 3.2);
+        updateProgressBadgeOnly(13);
+      }
+
+      const gap = solved ? 9 : (p.gap || 54);
+      const csBurst = solved ? Math.min(1, state.sceneTime / 1.8) : 0;
+
+      pCircle(cx, bridgeY - 14, solved ? 35 + csBurst * 45 : 22, "rgba(251, 191, 36, 0.25)");
+
+      for (let x = 0; x < VW; x += 2) {
+        pRect(x, Math.floor(bridgeY - Math.sin((x / VW) * Math.PI) * 8), 2, 2, "#f59e0b");
+      }
+
+      drawWarriorSprite(cx - gap, bridgeY - 9, t, 1, "reach", solved ? 5 : 0);
+      drawTrailblazerSprite(cx + gap, bridgeY - 9, t, true);
+
+      if (solved) pCircle(cx, bridgeY - 18, 5 + csBurst * 6, "#fef08a");
+    }
+
+    function renderScene15(t) {
+      drawPixelSky("#0f172a", "#1e293b", "#3b2f4a");
+      drawStars(t, "#fef08a", "#6ee7b7");
+
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.72);
+      const solved = state.solvedStages[14];
+      const bloomT = solved ? Math.min(1, state.sceneTime / 2.5) : 0;
+
+      pRect(0, groundY, VW, VH - groundY, "#090d16");
+      pRect(0, groundY, VW, 2, "#10b981");
+
+      const trunkW = Math.floor(VW * 0.13);
+      pRect(cx - trunkW / 2, groundY - 64, trunkW, 64, "#292524");
+
+      if (state.currentScene === 14 && !solved && state.puzzle.spots) {
+        state.puzzle.sequence.forEach((spotId, orderIdx) => {
+          const spot = state.puzzle.spots[spotId];
+          pRect(cx - 4, groundY - 54 + orderIdx * 8, 8, 2, spot.done ? "#475569" : spot.color);
+        });
+      }
+
+      const canopyY = groundY - 68;
+      pCircle(cx, canopyY, 44, "#065f46");
+      pCircle(cx - 26, canopyY + 8, 26, "#047857");
+      pCircle(cx + 26, canopyY + 8, 26, "#047857");
+
+      if (solved) {
+        pCircle(cx, canopyY, 20 + bloomT * 30, "rgba(253, 224, 71, 0.25)");
+        for (let b = 0; b < Math.floor(bloomT * 28); b++) {
+          pRect(cx - 44 + ((b * 37) % 88), canopyY - 26 + ((b * 19) % 48), 2, 2, b % 2 === 0 ? "#fde047" : "#f472b6");
+        }
+      }
+
+      if (state.currentScene === 14 && state.puzzle.spots) {
+        state.puzzle.spots.forEach(sp => {
+          if (sp.done || solved) {
+            pRect(sp.x, sp.y - 7, 1, 7, "#10b981");
+            pCircle(sp.x, sp.y - 8, 3, sp.color);
+          } else {
+            pCircle(sp.x, sp.y, 4, "rgba(255, 255, 255, 0.12)");
+            pRect(sp.x - 1, sp.y - 1, 3, 3, sp.color);
+          }
+        });
+      }
+
+      drawWarriorSprite(cx - 12, groundY - 1, t, 1, "stand", solved ? 5 : 0);
+      drawTrailblazerSprite(cx + 12, groundY - 1, t, false);
+    }
+
+    // GRAND FINALE SCENE: Rising Star into the Cosmos (Hold to Teleport!)
+    function renderFinaleStarScene(t, dt) {
+      drawPixelSky("#02040a", "#090f24", "#18153d");
+      drawStars(t, "#fef08a", "#5eead4");
+
+      const cx = Math.floor(VW * 0.5);
+      const groundY = Math.floor(VH * 0.80);
+
+      if (!state.finaleWarping) {
+        if (state.finaleHolding) {
+          state.finaleHold = Math.min(1, state.finaleHold + dt * 0.42);
+          if (Math.random() > 0.35) {
+            const ang = Math.random() * Math.PI * 2;
+            const r = 45 + Math.random() * 25;
+            state.particles.push({
+              x: cx + Math.cos(ang) * r,
+              y: Math.floor(VH * 0.30) + Math.sin(ang) * r,
+              vx: -Math.cos(ang) * 65,
+              vy: -Math.sin(ang) * 65,
+              life: 0.45,
+              color: Math.random() > 0.5 ? "#fde047" : "#34d399",
+              size: 2
+            });
+          }
+          if (state.finaleHold >= 1) {
+            state.finaleWarping = true;
+            playSFX("solve");
+            warpFlash.style.opacity = "1";
+            setTimeout(() => {
+              window.location.href = FINAL_REDIRECT_URL;
+            }, 850);
+          }
+        } else {
+          state.finaleHold = Math.max(0, state.finaleHold - dt * 0.25);
+        }
+        updateProgressBadgeOnly(14);
+      }
+
+      // Star rises smoothly from ground to sky on entry
+      const riseT = Math.min(1, state.sceneTime / 1.8);
+      const starY = Math.floor(groundY - riseT * (groundY - VH * 0.30));
+
+      // Expanding Aura Rings around the Star
+      const pulse = 10 + state.finaleHold * 28 + Math.sin(t * 4) * 2;
+      pCircle(cx, starY, pulse + 10, "rgba(251, 191, 36, 0.14)");
+      pCircle(cx, starY, pulse, "rgba(253, 224, 71, 0.28)");
+
+      // Circular Charge Ring
+      const maxAngle = Math.PI * 2 * state.finaleHold;
+      for (let a = 0; a < maxAngle; a += 0.12) {
+        const ang = -Math.PI / 2 + a;
+        pRect(cx + Math.cos(ang) * 20, starY + Math.sin(ang) * 20, 2, 2, "#34d399");
+      }
+
+      // 4-Point Radiant Pixel Star
+      pCircle(cx, starY, 5 + state.finaleHold * 3, "#fef08a");
+      pRect(cx, starY - 12 - state.finaleHold * 8, 1, 25 + state.finaleHold * 16, "#ffffff");
+      pRect(cx - 12 - state.finaleHold * 8, starY, 25 + state.finaleHold * 16, 1, "#ffffff");
+
+      // Ground & Both Characters Gazing Upward
+      pRect(0, groundY, VW, VH - groundY, "#070b14");
+      pRect(0, groundY, VW, 2, "#334155");
+      drawWarriorSprite(cx - 12, groundY - 1, t, 1, "awaken", 4);
+      drawTrailblazerSprite(cx + 12, groundY - 1, t, false);
+    }
+
+    function updateAndDrawParticles(dt) {
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vy += 38 * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) { state.particles.splice(i, 1); continue; }
+        pRect(pt.x, pt.y, pt.size, pt.size, pt.color);
+      }
+    }
+
+    // ============================================================================
+    // 7. MAIN RENDER LOOP
+    // ============================================================================
+    function renderSceneByIndex(idx, t, dt) {
+      switch (idx) {
+        case 0: renderScene1(t, dt); break;
+        case 1: renderScene2(t, dt); break;
+        case 2: renderScene3(t, dt); break;
+        case 3: renderScene4(t, dt); break;
+        case 4: renderScene5(t, dt); break;
+        case 5: renderScene6(t, dt); break;
+        case 6: renderScene7(t, dt); break;
+        case 7: renderScene8(t, dt); break;
+        case 8: renderScene9(t, dt); break;
+        case 9: renderScene10(t, dt); break;
+        case 10: renderScene11(t, dt); break;
+        case 11: renderScene12(t, dt); break;
+        case 12: renderScene13(t, dt); break;
+        case 13: renderScene14(t, dt); break;
+        case 14: renderScene15(t, dt); break;
+      }
+    }
+
+    let lastTime = 0;
+    function gameLoop(timestamp) {
+      try {
+        if (!lastTime) lastTime = timestamp;
+        const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+        lastTime = timestamp;
+        const t = timestamp / 1000;
+
+        state.sceneTime += dt;
+
+        ctx.save();
+        if (state.shakeTimer > 0) {
+          state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+          ctx.translate(
+            Math.round((Math.random() - 0.5) * 2 * state.shakeIntensity),
+            Math.round((Math.random() - 0.5) * 2 * state.shakeIntensity)
+          );
+        }
+
+        if (state.isFinale) {
+          renderFinaleStarScene(t, dt);
+        } else if (state.transitionProgress < 1) {
+          state.transitionProgress = Math.min(1, state.transitionProgress + dt * 1.6);
+          const ease = 1 - Math.pow(1 - state.transitionProgress, 3);
+          const dir = state.transitionDir;
+
+          ctx.save();
+          ctx.translate(-dir * ease * VW, 0);
+          renderSceneByIndex(state.prevScene, t, dt);
+          ctx.restore();
+
+          ctx.save();
+          ctx.translate(dir * (1 - ease) * VW, 0);
+          renderSceneByIndex(state.currentScene, t, dt);
+          ctx.restore();
+        } else {
+          renderSceneByIndex(state.currentScene, t, dt);
+        }
+
+        updateAndDrawParticles(dt);
+        ctx.restore();
+
+        if (!state.isEditMode && !state.isFinale && state.solvedStages[state.currentScene]) {
+          if (state.isCutscene) {
+            state.cutsceneTimer += dt;
+            if (state.cutsceneTimer >= 3.2) {
+              state.isCutscene = false;
+              cutsceneBadge.classList.add("hidden");
+              puzzleBanner.classList.remove("opacity-0", "pointer-events-none");
+              nextStageBtnContainer.classList.remove("hidden");
+            }
+          }
+
+          const fullMsg = state.messages[state.currentScene] || "";
+          if (state.typewriterIndex < fullMsg.length) {
+            state.typewriterTimer += dt;
+            if (state.typewriterTimer >= 0.022) {
+              state.typewriterTimer = 0;
+              state.typewriterIndex += 2;
+              cinemaTextDisplay.textContent = fullMsg.slice(0, state.typewriterIndex);
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Game render error:", err);
+      }
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ============================================================================
+    // 8. UI, CHAPTERS MODAL & STAGE PROGRESSION
+    // ============================================================================
+    function renderTimeline() {
+      sceneTimeline.innerHTML = "";
+      SCENES.forEach((s, idx) => {
+        const seg = document.createElement("button");
+        const isActive = !state.isFinale && idx === state.currentScene;
+        const isSolved = state.solvedStages[idx];
+        seg.className = `h-1.5 flex-1 rounded-full transition-all duration-300 ${
+          isActive
+            ? "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)] scale-y-125"
+            : isSolved
+            ? "bg-emerald-400 hover:bg-emerald-300"
+            : "bg-white/20 hover:bg-white/35"
+        }`;
+        seg.title = `Stage ${idx + 1}: ${s.title}`;
+        seg.addEventListener("click", () => goToScene(idx));
+        sceneTimeline.appendChild(seg);
+      });
+    }
+
+    function renderChaptersModal() {
+      chaptersGrid.innerHTML = "";
+      SCENES.forEach((s, idx) => {
+        const isActive = !state.isFinale && idx === state.currentScene;
+        const isSolved = state.solvedStages[idx];
+        const card = document.createElement("button");
+        card.className = `text-left p-2.5 rounded-xl border transition ${
+          isActive
+            ? "bg-amber-500/20 border-amber-400/60"
+            : isSolved
+            ? "bg-emerald-500/10 border-emerald-400/30 hover:bg-emerald-500/20"
+            : "bg-slate-900/70 border-white/10 hover:border-amber-400/40"
+        }`;
+        card.innerHTML = `
+          <div class="flex items-center justify-between text-[10px] font-pixel mb-1">
+            <span class="${isActive ? "text-amber-300" : "text-slate-400"}">STAGE ${String(idx + 1).padStart(2, "0")}</span>
+            <span class="${isSolved ? "text-emerald-400" : "text-slate-500"}">${isSolved ? "CLEARED ✓" : "LOCKED"}</span>
+          </div>
+          <div class="text-xs font-bold text-slate-100 truncate">${s.title}</div>
+        `;
+        card.onclick = () => {
+          chaptersModal.classList.add("hidden");
+          chaptersModal.classList.remove("flex");
+          goToScene(idx);
+        };
+        chaptersGrid.appendChild(card);
+      });
+    }
+
+    btnChapters.addEventListener("click", () => {
+      renderChaptersModal();
+      chaptersModal.classList.remove("hidden");
+      chaptersModal.classList.add("flex");
+    });
+
+    btnCloseChapters.addEventListener("click", () => {
+      chaptersModal.classList.add("hidden");
+      chaptersModal.classList.remove("flex");
+    });
+
+    chaptersModal.addEventListener("click", (e) => {
+      if (e.target === chaptersModal) {
+        chaptersModal.classList.add("hidden");
+        chaptersModal.classList.remove("flex");
+      }
+    });
+
+    function updateSceneUI() {
+      if (state.isFinale) {
+        sceneBadge.textContent = "FINALE ★";
+        sceneTitle.textContent = "Ascension of the Star";
+        stageStatusPill.textContent = "HOLD TO WARP";
+        stageStatusPill.className = "px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-amber-400/25 border border-amber-300/60 text-amber-200";
+        puzzleObjectiveText.textContent = "Hold on the rising star (or press & hold SPACE) to travel beyond";
+        cutsceneBadge.classList.add("hidden");
+        puzzleBanner.classList.remove("opacity-0", "pointer-events-none");
+        nextStageBtnContainer.classList.add("hidden");
+        cinemaTextDisplay.style.color = "#fef08a";
+        cinemaTextDisplay.textContent = "A star ascends into the endless sky... Hold onto its light to begin your next journey.";
+        updateActionBarUI(14);
+        renderTimeline();
+        return;
+      }
+
+      const idx = state.currentScene;
+      const s = SCENES[idx];
+      const isSolved = state.solvedStages[idx];
+      const clearedCount = state.solvedStages.filter(Boolean).length;
+
+      sceneBadge.textContent = s.badge;
+      sceneTitle.textContent = s.title;
+      puzzleObjectiveText.textContent = s.objective;
+      totalSolvedBadge.textContent = `${clearedCount}/15 CLEARED`;
+
+      if (isSolved) {
+        stageStatusPill.textContent = "CLEARED ✓";
+        stageStatusPill.className = "px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-emerald-500/25 border border-emerald-400/40 text-emerald-300";
+        if (state.isCutscene) {
+          cutsceneBadge.classList.remove("hidden");
+          puzzleBanner.classList.add("opacity-0", "pointer-events-none");
+          nextStageBtnContainer.classList.add("hidden");
+        } else {
+          cutsceneBadge.classList.add("hidden");
+          puzzleBanner.classList.remove("opacity-0", "pointer-events-none");
+          nextStageBtnContainer.classList.remove("hidden");
+        }
+        btnAdvanceStage.querySelector("span").textContent =
+          idx === SCENES.length - 1 ? "All 15 Cleared • Awaken the Rising Star ★" : "Stage Complete • Next Stage";
+      } else {
+        cutsceneBadge.classList.add("hidden");
+        puzzleBanner.classList.remove("opacity-0", "pointer-events-none");
+        stageStatusPill.textContent = "ACTIVE";
+        stageStatusPill.className = "px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold bg-amber-500/20 border border-amber-400/40 text-amber-300";
+        nextStageBtnContainer.classList.add("hidden");
+        cinemaTextDisplay.textContent = "Complete the mini-game above to unlock the cutscene & story...";
+      }
+
+      const currentMsg = state.messages[idx] || "";
+      messageInput.value = currentMsg;
+      cinemaTextDisplay.style.color = isSolved ? state.textColor : "#64748b";
+
+      state.typewriterIndex = 0;
+      state.typewriterTimer = 0;
+      if (isSolved) cinemaTextDisplay.textContent = "";
+
+      updateActionBarUI(idx);
+      renderTimeline();
+    }
+
+    function goToScene(index) {
+      state.isFinale = false;
+      const total = SCENES.length;
+      const nextIdx = (index + total) % total;
+      if (nextIdx === state.currentScene && !state.isFinale) {
+        initStagePuzzle(nextIdx, true);
+        updateSceneUI();
+        return;
+      }
+
+      state.prevScene = state.currentScene;
+      state.transitionDir = nextIdx > state.currentScene || (state.currentScene === total - 1 && nextIdx === 0) ? 1 : -1;
+      if (state.currentScene === 0 && nextIdx === total - 1) state.transitionDir = -1;
+
+      state.currentScene = nextIdx;
+      state.transitionProgress = 0;
+      state.sceneTime = 0;
+      state.isCutscene = false;
+      state.particles = [];
+      initStagePuzzle(nextIdx, true);
+      updateSceneUI();
+    }
+
+    btnAdvanceStage.addEventListener("click", () => {
+      if (state.currentScene === SCENES.length - 1) {
+        enterFinaleScene();
+      } else {
+        goToScene(state.currentScene + 1);
+      }
+    });
+
+    btnPrev.addEventListener("click", () => goToScene(state.currentScene - 1));
+    btnNext.addEventListener("click", () => goToScene(state.currentScene + 1));
+
+    btnResetPuzzle.addEventListener("click", () => {
+      if (state.isFinale) {
+        state.finaleHold = 0;
+        state.finaleHolding = false;
+        showToast("Star charge reset");
+        return;
+      }
+      state.solvedStages[state.currentScene] = false;
+      state.isCutscene = false;
+      state.particles = [];
+      initStagePuzzle(state.currentScene, false);
+      updateSceneUI();
+      showToast("Mini-game reset");
+    });
+
+    messageInput.addEventListener("input", () => {
+      state.messages[state.currentScene] = messageInput.value;
+      if (state.solvedStages[state.currentScene]) cinemaTextDisplay.textContent = messageInput.value;
+      saveToStorage();
+    });
+
+    document.querySelectorAll(".color-dot").forEach(dot => {
+      dot.addEventListener("click", () => {
+        state.textColor = dot.getAttribute("data-color");
+        if (state.solvedStages[state.currentScene]) cinemaTextDisplay.style.color = state.textColor;
+        saveToStorage();
+      });
+    });
+
+    btnToggleMode.addEventListener("click", () => {
+      state.isEditMode = !state.isEditMode;
+      if (state.isEditMode) {
+        document.body.classList.add("edit-mode");
+        cinemaSubtitleContainer.classList.add("hidden");
+        editPanelContainer.classList.remove("hidden");
+        btnToggleMode.textContent = "Back to Game";
+        messageInput.focus();
+      } else {
+        document.body.classList.remove("edit-mode");
+        editPanelContainer.classList.add("hidden");
+        cinemaSubtitleContainer.classList.remove("hidden");
+        btnToggleMode.textContent = "Edit Story";
+        updateSceneUI();
+      }
+    });
+
+    // Keyboard Support
+    window.addEventListener("keydown", e => {
+      if (document.activeElement === messageInput) return;
+
+      if (e.code === "Space" && !state.isEditMode) {
+        if (state.isFinale && !state.finaleWarping) {
+          e.preventDefault();
+          state.finaleHolding = true;
+          return;
+        }
+        if (!state.solvedStages[state.currentScene]) {
+          const idx = state.currentScene;
+          if ([3, 5, 8, 12, 13].includes(idx)) {
+            e.preventDefault();
+            if (idx === 3) dropMountainBlock();
+            else if (idx === 5) triggerRunnerJump();
+            else if (idx === 8) attemptEclipseLock();
+            else if (idx === 12) state.puzzle.isHolding = true;
+            else if (idx === 13) stepBridgeForward();
+            return;
+          }
+        }
+      }
+
+      if (state.currentScene === 6 && !state.solvedStages[6] && state.puzzle) {
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+          state.puzzle.paddleX = Math.max(24, state.puzzle.paddleX - 18);
+        } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+          state.puzzle.paddleX = Math.min(VW - 24, state.puzzle.paddleX + 18);
+        }
+      }
+
+      if (state.currentScene === 10 && !state.solvedStages[10]) {
+        if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") { moveMazePlayer(0, -12); return; }
+        if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") { moveMazePlayer(0, 12); return; }
+        if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { moveMazePlayer(-16, 0); return; }
+        if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { moveMazePlayer(16, 0); return; }
+      }
+    });
+
+    window.addEventListener("keyup", e => {
+      if (e.code === "Space") {
+        if (state.currentScene === 12 && state.puzzle) state.puzzle.isHolding = false;
+        if (state.isFinale) state.finaleHolding = false;
+      }
+    });
+
+    btnExport.addEventListener("click", () => {
+      try {
+        const currentHtml = document.documentElement.outerHTML;
+        const customScript = `<script>
+          try {
+            localStorage.setItem("${STORAGE_KEY}", ${JSON.stringify(JSON.stringify({
+              messages: state.messages,
+              textColor: state.textColor
+            }))});
+          } catch(e) {}
+        <\/script>`;
+        const exportContent = "<!DOCTYPE html>\n" + currentHtml.replace("</head>", customScript + "\n</head>");
+        const blob = new Blob([exportContent], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "Trek_15_MiniGames_Odyssey.html";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("Exported standalone HTML game!");
+      } catch (e) {
+        showToast("Export failed");
+      }
+    });
+
+    // ============================================================================
+    // 9. BOOTSTRAP ON WINDOW LOAD
+    // ============================================================================
+    window.onload = function () {
+      resizeCanvas();
+      initStagePuzzle(0, false);
+      updateSceneUI();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
