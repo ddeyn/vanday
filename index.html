@@ -718,71 +718,26 @@
     }
 
     // Background music = music.mp3 only (next to index.html). Tone.js is kept just for the small sound effects.
+   // Background music = music.mp3 only (next to index.html). Tone.js is kept just for SFX.
     let audioInitialized = false;
     let isPlayingAudio = false;
     let userMuted = false;
     let sfxSynth = null;
 
-    const bgmAudio = new Audio();
+    const bgmAudio = new Audio("./music.mp3");
     bgmAudio.loop = true;
     bgmAudio.preload = "auto";
     bgmAudio.volume = 0.7;
-    let bgmFileMissing = !CUSTOM_BGM_URL;
-    if (CUSTOM_BGM_URL) bgmAudio.src = new URL(CUSTOM_BGM_URL, document.baseURI).href;
 
     function setAudioIcons(on) {
       document.getElementById("iconAudioOn").classList.toggle("hidden", !on);
       document.getElementById("iconAudioOff").classList.toggle("hidden", on);
     }
 
-    // If the <audio> element can't load music.mp3 (cached 404, blocked range-requests, etc.),
-    // download it ourselves (bypassing the cache) and play it from memory instead.
-    let bgmRecoveryPromise = null;
-    let bgmRecoveryDone = false;
-    let bgmFailReason = "";
-    function recoverBgm() {
-      if (bgmRecoveryPromise) return bgmRecoveryPromise;
-      bgmRecoveryPromise = (async () => {
-        try {
-          const base = new URL(CUSTOM_BGM_URL, document.baseURI).href;
-          const r = await fetch(base + (base.includes("?") ? "&" : "?") + "v=" + Date.now(), { cache: "reload" });
-          if (!r.ok) { bgmFailReason = r.status === 404 ? "music.mp3 not found (404)" : "music.mp3 failed to load (HTTP " + r.status + ")"; return false; }
-          const blob = await r.blob();
-          bgmAudio.src = URL.createObjectURL(new Blob([blob], { type: "audio/mpeg" }));
-          bgmFileMissing = false;
-          return true;
-        } catch (e) {
-          bgmFailReason = "music.mp3 could not be downloaded";
-          return false;
-        } finally {
-          bgmRecoveryDone = true;
-        }
-      })();
-      return bgmRecoveryPromise;
-    }
-
-    function markBgmMissing() {
-      bgmFileMissing = true;
-      const msg = bgmFailReason || "music.mp3 can't be played (is it a valid mp3?)";
-      console.warn(msg, bgmAudio.src);
-      if (isPlayingAudio) showToast(msg);
-    }
-
-    bgmAudio.addEventListener("canplay", () => { bgmFileMissing = false; });
-    bgmAudio.addEventListener("error", async () => {
-      if (!bgmRecoveryPromise) {
-        const ok = await recoverBgm();
-        if (ok) { if (isPlayingAudio && !userMuted) bgmAudio.play().catch(() => { }); return; }
-      } else if (!bgmRecoveryDone) {
-        return; // recovery already running
-      }
-      markBgmMissing();
-    });
-
-    async function initToneEngine(tonePromise) {
+    async function initToneEngine() {
       if (audioInitialized || typeof Tone === "undefined") return;
       try {
-        await tonePromise;
+        await Tone.start();
         const reverb = new Tone.Reverb({ decay: 4, wet: 0.5 }).toDestination();
         sfxSynth = new Tone.Synth({
           oscillator: { type: "sine" },
@@ -793,36 +748,23 @@
       } catch (e) { }
     }
 
-    async function startCustomOrSynthAudio() {
-      // Fire play() and Tone.start() right away (before any await) so the tap still counts as a
-      // "user gesture" — phones/Safari silently block audio otherwise.
-      const tonePromise = (typeof Tone !== "undefined") ? Tone.start() : Promise.resolve();
-      let filePlaying = false;
-      if (!bgmFileMissing) {
-        try { await bgmAudio.play(); filePlaying = true; } catch (e) {
-          if (e && e.name === "NotSupportedError") {            // file not found / unreadable → try recovery
-            const ok = await recoverBgm();
-            if (ok) { try { await bgmAudio.play(); filePlaying = true; } catch (e2) { } }
-            else markBgmMissing();
-          }
-        }
+    async function tryStartBgm() {
+      if (userMuted) return false;
+      try {
+        await bgmAudio.play();
+        isPlayingAudio = true;
+        setAudioIcons(true);
+        initToneEngine();
+        return true;
+      } catch (err) {
+        isPlayingAudio = false;
+        setAudioIcons(false);
+        return false;
       }
-      await initToneEngine(tonePromise);
-
-      if (!filePlaying) {
-        if (bgmFileMissing || bgmAudio.error) {
-          bgmFileMissing = true;        // music.mp3 really is missing → stay silent (no built-in score)
-        } else {
-          throw new Error("audio blocked"); // browser blocked it → ask for another tap
-        }
-      }
-      isPlayingAudio = true;
-      userMuted = false;
-      setAudioIcons(true);
     }
 
     function stopAllAudio() {
-      try { bgmAudio.pause(); } catch (e) { }
+      bgmAudio.pause();
       isPlayingAudio = false;
       setAudioIcons(false);
     }
@@ -845,36 +787,40 @@
     }
 
     async function toggleAmbientAudio() {
-      try {
-        if (!isPlayingAudio) {
-          await startCustomOrSynthAudio();
-          showToast(bgmFileMissing ? (bgmFailReason || "music.mp3 not found next to index.html") : "Music On ♪");
+      if (!isPlayingAudio) {
+        userMuted = false;
+        const ok = await tryStartBgm();
+        if (ok) {
+          showToast("Music On ♪");
         } else {
-          userMuted = true;
-          stopAllAudio();
-          showToast("Audio Muted");
+          showToast("Could not play music.mp3 — check filename/path");
         }
-      } catch (err) {
-        showToast("Tap the speaker again to enable audio");
+      } else {
+        userMuted = true;
+        stopAllAudio();
+        showToast("Audio Muted");
       }
     }
 
     btnAudio.addEventListener("click", toggleAmbientAudio);
 
-    // Music plays all the time: try at page load, and if the browser blocks it,
-    // start it on the first tap / key press (retry until it really plays)
-    const AUTO_EVENTS = ["click", "touchend", "keydown"];
-    function removeAutoStart() {
-      AUTO_EVENTS.forEach(ev => window.removeEventListener(ev, autoStartAudio, true));
+    // Unlock audio on the very first click, tap, or keypress anywhere on the page
+    const AUTO_EVENTS = ["pointerdown", "keydown"];
+    async function unlockAudioOnGesture(e) {
+      if (userMuted || isPlayingAudio) return;
+      if (e.target && e.target.closest && e.target.closest("#btnAudio")) return;
+      const ok = await tryStartBgm();
+      if (ok) {
+        AUTO_EVENTS.forEach(ev => window.removeEventListener(ev, unlockAudioOnGesture, true));
+      }
     }
-    async function autoStartAudio(e) {
-      if (isPlayingAudio) { removeAutoStart(); return; }
-      if (e && e.target && e.target.closest && e.target.closest("#btnAudio")) return; // speaker button handles itself
-      if (userMuted) return;
-      try { await startCustomOrSynthAudio(); removeAutoStart(); } catch (err) { /* keep listening */ }
-    }
-    AUTO_EVENTS.forEach(ev => window.addEventListener(ev, autoStartAudio, true));
+    AUTO_EVENTS.forEach(ev => window.addEventListener(ev, unlockAudioOnGesture, true));
 
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && isPlayingAudio && bgmAudio.paused) {
+        bgmAudio.play().catch(() => { });
+      }
+    });
     // Keep the song going; if the browser paused it in the background, resume when the player returns
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden && isPlayingAudio && !bgmFileMissing && bgmAudio.paused) {
